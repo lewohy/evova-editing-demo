@@ -20,12 +20,14 @@ def _color_row(label, color, on_change):
         ui.Label(label, width=110)
         widget = ui.ColorWidget(*color, width=60)
         model = widget.model
+        items = model.get_item_children()[:3]
 
-        def changed(_model, _item):
-            items = model.get_item_children()
-            on_change(tuple(model.get_item_value_model(i).as_float for i in items[:3]))
+        def changed(_value_model):
+            on_change(tuple(model.get_item_value_model(i).as_float for i in items))
 
-        model.add_item_changed_fn(changed)
+        # 색 위젯은 전체 모델의 item_changed가 아니라 R, G, B 각 값 모델의 변경으로 알려줌
+        for item in items:
+            model.get_item_value_model(item).add_value_changed_fn(changed)
 
 
 def _slider_row(label, value, lo, hi, on_change):
