@@ -8,6 +8,8 @@ Before and After differ only in the input `.ply`.
 ## Layout
 
 - `isaac/`: scripts that run **inside Isaac Sim** (stage setup, vehicle control, capture).
+- `evova_sim/`: reusable modules for Isaac Sim (for example `splat_collider`: build a collider for any 3DGS splat prim).
+  `isaac/` scripts add the project root to `sys.path` and `importlib.reload` the module so edits apply without restarting.
 - `tools/`: scripts that run **outside Isaac Sim** in the uv environment (for example `.ply` to collision mesh conversion).
 - `scenes/`: Isaac Sim scene files (`.usda`).
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
