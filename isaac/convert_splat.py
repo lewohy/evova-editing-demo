@@ -2,7 +2,7 @@
 
 Isaac Sim 6.2에 들어 있는 omni.kit.converter.gsplat을 씀.
 결과는 ParticleField3DGaussianSplat prim 하나(/Splat)를 가진 .usdc임.
-up_axis="Z"는 파일 메타데이터만 Z-up으로 맞추고 점 좌표는 원본(Y-up) 그대로 둠.
+up_axis="Z"는 파일 메타데이터만 Z-up으로 맞추고 점 좌표는 원본 축 그대로 둠.
 메타데이터를 장면과 맞춰야 Kit의 단위/축 자동 보정이 끼어들지 않고, 실제 회전은 target_object.py가 함.
 31만 개 기준 수십 초 걸려서 코드 서버 응답이 비어 올 수 있으니 파일이 생겼는지로 확인함.
 """
