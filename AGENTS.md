@@ -1,6 +1,9 @@
 # EVOVA Editing Demo — Agent Guide
 
-Demo scenario: drive a vehicle through a 3DGS road scene in Isaac Sim, show broken collision from the raw `.ply`, clean the `.ply` in EVOVA, and show correct collision after re-import.
+Demo scenario: on a plain scripted road in Isaac Sim, drive a vehicle into an object (for example a parked car) reconstructed as 3DGS.
+The collider generated from the raw `.ply` is wrong (phantom hits from floaters, pass-through from holes).
+After cleaning the `.ply` in EVOVA and regenerating the collider, the same drive collides at the object's surface.
+Before and After differ only in the input `.ply`.
 
 ## Layout
 
