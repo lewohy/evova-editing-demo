@@ -33,6 +33,8 @@ COLLIDER_MDL_MATERIAL = "OmniPBR"
 COLLIDER_COLOR = (1.0, 0.2, 0.8)
 COLLIDER_EMISSIVE_INTENSITY = 300.0
 COLLIDER_OPACITY = 0.25
+# RTX가 읽는 그림자 끄기 primvar
+NO_SHADOW_PRIMVAR = "doNotCastShadows"
 COLLIDER_ROOT_PRIM = "Collider"
 
 # 6방향 이웃 (축, 부호)
@@ -301,6 +303,12 @@ def bind_collider_material(stage, prim):
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
     # 껍질 안쪽 면도 보이게 함
     UsdGeom.Mesh(prim).CreateDoubleSidedAttr().Set(True)
+    disable_shadows(prim)
+
+
+def disable_shadows(prim):
+    """RTX에서 그림자를 드리우지 않게 함 (표시용 메시가 도로에 그림자를 만들지 않도록)."""
+    UsdGeom.PrimvarsAPI(prim).CreatePrimvar(NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
 
 
 def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME, visible=False):

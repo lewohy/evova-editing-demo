@@ -24,6 +24,8 @@ import numpy as np
 import omni.kit.app
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
+from . import splat_collider
+
 VARIANTS = ("raw", "edited")
 SLOT_PATH = "/World/CarSlot"
 MARKER_PATH = f"{SLOT_PATH}/Marker"
@@ -210,6 +212,7 @@ def ensure_slot(stage):
     marker_xf.SetTranslate(Gf.Vec3d(0.0, 0.0, MARKER_SIZE[2] / 2))
     marker_xf.SetScale(Gf.Vec3f(*MARKER_SIZE))
     UsdShade.MaterialBindingAPI.Apply(marker.GetPrim()).Bind(_ensure_marker_material(stage))
+    splat_collider.disable_shadows(marker.GetPrim())
 
 
 def loaded_name(stage, variant):
