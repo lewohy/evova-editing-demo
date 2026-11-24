@@ -80,9 +80,12 @@ def main():
 
     def on_variant(variant):
         omni.timeline.get_timeline_interface().stop()
-        # 붙어 있던 충돌체는 이전 3DGS 기준이라 숨기고 다시 만들게 함
-        set_collider_visible(False)
-        status("collider", "Collider: rebuild needed")
+        # 붙어 있던 충돌체는 이전 3DGS 기준이라 비활성화함.
+        # 숨기기만 하면 물리 디버그 와이어프레임과 충돌은 남으므로, Build로 새로 붙일 때까지 완전히 뺌.
+        prim = collider_prim()
+        if prim:
+            prim.SetActive(False)
+        status("collider", "Collider: none (press Build)")
 
         def done(usdc):
             if usdc:
@@ -121,7 +124,8 @@ def main():
 
     def on_toggle_collider():
         prim = collider_prim()
-        if not prim:
+        if not prim or not prim.IsActive():
+            status("collider", "Collider: none (press Build)")
             return
         visible = UsdGeom.Imageable(prim).ComputeVisibility() != UsdGeom.Tokens.invisible
         set_collider_visible(not visible)
