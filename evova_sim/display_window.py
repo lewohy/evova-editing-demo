@@ -13,11 +13,14 @@ from . import display_settings
 
 WINDOW_KEY = "_evova_display_window"
 WIRE_WIDTH_RANGE_MM = (0.5, 30.0)
+WIRE_WIDTH_RANGE_PX = (1.0, 8.0)
+WIRE_STYLES = ("gizmo", "mesh")
+WIRE_STYLE_LABELS = ("Gizmo (screen lines)", "3D (scene geometry)")
 
 
 def _color_row(label, color, on_change):
     with ui.HStack(height=24, spacing=6):
-        ui.Label(label, width=110)
+        ui.Label(label, width=130)
         widget = ui.ColorWidget(*color, width=60)
         model = widget.model
         items = model.get_item_children()[:3]
@@ -32,7 +35,7 @@ def _color_row(label, color, on_change):
 
 def _slider_row(label, value, lo, hi, on_change):
     with ui.HStack(height=24, spacing=6):
-        ui.Label(label, width=110)
+        ui.Label(label, width=130)
         slider = ui.FloatSlider(min=lo, max=hi)
         slider.model.set_value(value)
         slider.model.add_value_changed_fn(lambda m: on_change(m.as_float))
@@ -52,7 +55,7 @@ def show_window(project_root):
         display_settings.apply(omni.usd.get_context().get_stage(), new)
         display_settings.save(project_root, new)
 
-    window = ui.Window("EVOVA Display", width=340, height=210)
+    window = ui.Window("EVOVA Display", width=380, height=300)
     with window.frame:
         with ui.VStack(spacing=6, height=0):
             ui.Label("Collider surface")
@@ -61,12 +64,24 @@ def show_window(project_root):
             ui.Separator()
             ui.Label("Collider wireframe")
             with ui.HStack(height=24, spacing=6):
-                ui.Label("  Visible", width=110)
+                ui.Label("  Visible", width=130)
                 visible = ui.CheckBox()
                 visible.model.set_value(settings.wire_visible)
                 visible.model.add_value_changed_fn(lambda m: update(wire_visible=m.as_bool))
+            with ui.HStack(height=24, spacing=6):
+                ui.Label("  Style", width=130)
+                style = ui.ComboBox(WIRE_STYLES.index(settings.wire_style), *WIRE_STYLE_LABELS)
+                style.model.add_item_changed_fn(
+                    lambda m, _i: update(wire_style=WIRE_STYLES[m.get_item_value_model().as_int])
+                )
             _color_row("  Color", settings.wire_color, lambda c: update(wire_color=c))
-            _slider_row("  Width (mm)", settings.wire_width_mm, *WIRE_WIDTH_RANGE_MM, lambda v: update(wire_width_mm=v))
+            _slider_row(
+                "  Width (px, Gizmo)", settings.wire_width_px, *WIRE_WIDTH_RANGE_PX, lambda v: update(wire_width_px=v)
+            )
+            _slider_row(
+                "  Width (mm, 3D)", settings.wire_width_mm, *WIRE_WIDTH_RANGE_MM, lambda v: update(wire_width_mm=v)
+            )
+            ui.Label("  Gizmo lines may not appear in Movie Capture; use 3D for that.", word_wrap=True)
 
     setattr(builtins, WINDOW_KEY, window)
     return window

@@ -55,6 +55,7 @@ def load_modules():
     import evova_sim.collider_animation as collider_animation
     import evova_sim.display_settings as display_settings
     import evova_sim.display_window as display_window
+    import evova_sim.gizmo_wires as gizmo_wires
     import evova_sim.splat_collider as splat_collider
     import evova_sim.splat_target as splat_target
     import evova_sim.vehicle_drive as vehicle_drive
@@ -62,6 +63,7 @@ def load_modules():
     # 다른 모듈이 쓰는 모듈을 먼저 다시 불러옴
     for module in (
         display_settings,
+        gizmo_wires,
         display_window,
         splat_collider,
         collider_animation,
@@ -79,6 +81,7 @@ def load_modules():
         camera_scenarios=camera_scenarios,
         display_settings=display_settings,
         display_window=display_window,
+        gizmo_wires=gizmo_wires,
     )
 
 
@@ -93,6 +96,8 @@ def main():
     display = m.display_settings.load(PROJECT_ROOT)
     m.display_settings.set_current(display)
     m.display_settings.apply(stage, display)
+    # 와이어프레임을 기즈모처럼 그리는 관리자 (표시 방식이 gizmo일 때만 그림)
+    m.gizmo_wires.start()
 
     old = getattr(builtins, WINDOW_KEY, None)
     if old:

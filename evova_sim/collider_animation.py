@@ -150,6 +150,7 @@ class _Animation:
                 display_settings.set_wire(
                     self.stage.GetPrimAtPath(self.wire_path), mesh.vertices, mesh.face_counts, mesh.face_indices
                 )
+            display_settings.mark_gizmo_dirty()
         if elapsed >= duration + self.options["hold_s"]:
             self.finish(attach=True)
 

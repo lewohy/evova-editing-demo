@@ -32,6 +32,10 @@ class DisplaySettings:
     fill_opacity: float = 0.25
     wire_visible: bool = True
     wire_color: tuple = (1.0, 0.35, 0.9)
+    # "gizmo": 화면 픽셀 굵기의 단색 디버그 선 (기즈모 느낌, Movie Capture에는 안 찍힐 수 있음)
+    # "mesh": 장면 안의 실제 3D 선 (굵기는 mm, Movie Capture에 찍힘)
+    wire_style: str = "gizmo"
+    wire_width_px: float = 2.0
     wire_width_mm: float = 15.0
 
 
@@ -177,11 +181,20 @@ def style_wire(stage, curves_prim, settings):
     curves.SetWidthsInterpolation(UsdGeom.Tokens.constant)
     UsdShade.MaterialBindingAPI.Apply(curves_prim).Bind(material(stage, WIRE_MATERIAL_PATH, ensure_wire_material))
     UsdGeom.PrimvarsAPI(curves_prim).CreatePrimvar(NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
+    # 3D 선은 mesh 방식일 때만 보임. gizmo 방식은 gizmo_wires가 이 선의 점을 읽어 디버그 선으로 따로 그림.
     img = UsdGeom.Imageable(curves_prim)
-    if settings.wire_visible:
+    if settings.wire_visible and settings.wire_style == "mesh":
         img.MakeVisible()
     else:
         img.MakeInvisible()
+    mark_gizmo_dirty()
+
+
+def mark_gizmo_dirty():
+    # gizmo_wires가 이 모듈을 불러오므로 순환을 피하려고 함수 안에서 불러옴
+    from . import gizmo_wires
+
+    gizmo_wires.mark_dirty()
 
 
 def apply(stage, settings):
@@ -189,8 +202,8 @@ def apply(stage, settings):
     ensure_fill_material(stage, settings)
     ensure_wire_material(stage, settings)
     root = stage.GetPrimAtPath(SEARCH_ROOT)
-    if not root:
-        return
-    for prim in Usd.PrimRange(root):
-        if prim.IsA(UsdGeom.BasisCurves) and prim.GetName().endswith(WIRE_NAME):
-            style_wire(stage, prim, settings)
+    if root:
+        for prim in Usd.PrimRange(root):
+            if prim.IsA(UsdGeom.BasisCurves) and prim.GetName().endswith(WIRE_NAME):
+                style_wire(stage, prim, settings)
+    mark_gizmo_dirty()
