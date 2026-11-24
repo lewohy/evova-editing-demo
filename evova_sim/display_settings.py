@@ -1,0 +1,196 @@
+"""충돌체 표시(면, 와이어프레임)의 색과 굵기 설정.
+
+설정은 scenes/display_settings.json에 저장해서 녹화할 때마다 같은 모양이 나오게 함.
+apply()는 재질과 장면의 와이어프레임에 설정을 바로 반영함.
+"""
+
+import builtins
+import json
+import os
+from dataclasses import asdict, dataclass, fields
+
+import numpy as np
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
+
+SETTINGS_FILE = os.path.join("scenes", "display_settings.json")
+CURRENT_KEY = "_evova_display_settings"
+WIRE_NAME = "Wire"
+SEARCH_ROOT = "/World/CarSlot"
+
+FILL_MATERIAL_PATH = "/World/Looks/EvovaCollider"
+WIRE_MATERIAL_PATH = "/World/Looks/EvovaColliderWire"
+MDL = "OmniPBR.mdl"
+MDL_MATERIAL = "OmniPBR"
+FILL_EMISSIVE_INTENSITY = 300.0
+WIRE_EMISSIVE_INTENSITY = 1500.0
+NO_SHADOW_PRIMVAR = "doNotCastShadows"
+
+
+@dataclass
+class DisplaySettings:
+    fill_color: tuple = (1.0, 0.2, 0.8)
+    fill_opacity: float = 0.25
+    wire_visible: bool = True
+    wire_color: tuple = (1.0, 0.35, 0.9)
+    wire_width_mm: float = 15.0
+
+
+def current():
+    """지금 적용 중인 설정. 제어판이 set_current로 정하고, 없으면 기본값을 씀."""
+    return getattr(builtins, CURRENT_KEY, None) or DisplaySettings()
+
+
+def set_current(settings):
+    setattr(builtins, CURRENT_KEY, settings)
+
+
+def settings_path(project_root):
+    return os.path.join(project_root, SETTINGS_FILE)
+
+
+def load(project_root):
+    path = settings_path(project_root)
+    if not os.path.exists(path):
+        return DisplaySettings()
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    known = {f.name for f in fields(DisplaySettings)}
+    values = {k: tuple(v) if isinstance(v, list) else v for k, v in data.items() if k in known}
+    return DisplaySettings(**values)
+
+
+def save(project_root, settings):
+    with open(settings_path(project_root), "w", encoding="utf-8") as f:
+        json.dump(asdict(settings), f, indent=2)
+
+
+# --- 재질 ---
+
+
+def _omnipbr(stage, path):
+    material = UsdShade.Material.Define(stage, path)
+    shader_path = f"{path}/Shader"
+    existing = UsdShade.Shader(stage.GetPrimAtPath(shader_path))
+    if existing and existing.GetIdAttr().Get():
+        # 예전 UsdPreviewSurface 셰이더가 남아 있으면 지우고 다시 만듦 (RTX는 그 opacity를 무시함)
+        stage.RemovePrim(shader_path)
+    shader = UsdShade.Shader.Define(stage, shader_path)
+    shader.SetSourceAsset(MDL, "mdl")
+    shader.SetSourceAssetSubIdentifier(MDL_MATERIAL, "mdl")
+    out = shader.ConnectableAPI()
+    material.CreateSurfaceOutput("mdl").ConnectToSource(out, "out")
+    material.CreateDisplacementOutput("mdl").ConnectToSource(out, "out")
+    material.CreateVolumeOutput("mdl").ConnectToSource(out, "out")
+    return material, shader
+
+
+def _set_inputs(shader, inputs):
+    for name, (type_name, value) in inputs.items():
+        shader.CreateInput(name, type_name).Set(value)
+
+
+def ensure_fill_material(stage, settings):
+    material, shader = _omnipbr(stage, FILL_MATERIAL_PATH)
+    color = Gf.Vec3f(*settings.fill_color)
+    _set_inputs(
+        shader,
+        {
+            "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, color),
+            "enable_opacity": (Sdf.ValueTypeNames.Bool, True),
+            "opacity_constant": (Sdf.ValueTypeNames.Float, float(settings.fill_opacity)),
+            "enable_emission": (Sdf.ValueTypeNames.Bool, True),
+            "emissive_color": (Sdf.ValueTypeNames.Color3f, color),
+            "emissive_intensity": (Sdf.ValueTypeNames.Float, FILL_EMISSIVE_INTENSITY),
+        },
+    )
+    return material
+
+
+def ensure_wire_material(stage, settings):
+    material, shader = _omnipbr(stage, WIRE_MATERIAL_PATH)
+    color = Gf.Vec3f(*settings.wire_color)
+    _set_inputs(
+        shader,
+        {
+            "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, color),
+            "enable_emission": (Sdf.ValueTypeNames.Bool, True),
+            "emissive_color": (Sdf.ValueTypeNames.Color3f, color),
+            "emissive_intensity": (Sdf.ValueTypeNames.Float, WIRE_EMISSIVE_INTENSITY),
+        },
+    )
+    return material
+
+
+def material(stage, path, ensure_fn):
+    """재질이 있으면 그대로 쓰고, 없을 때만 만듦.
+
+    바인딩은 세션 레이어(미리보기)에서도 하는데, 그때 재질 값까지 쓰면 세션 쪽 값이 이겨서 나중에 바꾼 설정이 안 먹힘.
+    """
+    prim = stage.GetPrimAtPath(path)
+    if prim:
+        return UsdShade.Material(prim)
+    return ensure_fn(stage, current())
+
+
+# --- 와이어프레임 ---
+
+
+def mesh_edges(face_counts, face_indices):
+    """면 목록에서 겹치지 않는 모서리 (E, 2) 꼭짓점 인덱스를 뽑음."""
+    face_counts = np.asarray(face_counts)
+    face_indices = np.asarray(face_indices)
+    if len(face_counts) == 0:
+        return np.zeros((0, 2), dtype=np.int64)
+    starts = np.concatenate([[0], np.cumsum(face_counts)[:-1]])
+    edges = []
+    for n in np.unique(face_counts):
+        rows = starts[face_counts == n][:, None] + np.arange(n)[None, :]
+        faces = face_indices[rows]
+        for k in range(n):
+            edges.append(np.stack([faces[:, k], faces[:, (k + 1) % n]], axis=1))
+    edges = np.sort(np.concatenate(edges), axis=1)
+    return np.unique(edges, axis=0)
+
+
+def set_wire(curves_prim, vertices, face_counts, face_indices):
+    """BasisCurves에 메시 모서리를 선분들로 씀."""
+    edges = mesh_edges(face_counts, face_indices)
+    curves = UsdGeom.BasisCurves(curves_prim)
+    curves.CreateTypeAttr().Set(UsdGeom.Tokens.linear)
+    points = np.asarray(vertices, dtype=np.float32)[edges.reshape(-1)] if len(edges) else np.zeros((0, 3), np.float32)
+    curves.CreatePointsAttr().Set(Vt.Vec3fArray.FromNumpy(points))
+    curves.CreateCurveVertexCountsAttr().Set(Vt.IntArray.FromNumpy(np.full(len(edges), 2, dtype=np.int32)))
+    if len(points):
+        curves.CreateExtentAttr().Set([Gf.Vec3f(*points.min(axis=0).tolist()), Gf.Vec3f(*points.max(axis=0).tolist())])
+
+
+def _world_scale(prim):
+    m = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    return float(np.mean([m.GetRow3(i).GetLength() for i in range(3)])) or 1.0
+
+
+def style_wire(stage, curves_prim, settings):
+    """와이어 굵기(실제 mm), 재질, 그림자, 보임 여부를 맞춤. 굵기는 부모 배율을 되돌려서 적용함."""
+    curves = UsdGeom.BasisCurves(curves_prim)
+    width = settings.wire_width_mm / 1000.0 / _world_scale(curves_prim)
+    curves.CreateWidthsAttr().Set([float(width)])
+    curves.SetWidthsInterpolation(UsdGeom.Tokens.constant)
+    UsdShade.MaterialBindingAPI.Apply(curves_prim).Bind(material(stage, WIRE_MATERIAL_PATH, ensure_wire_material))
+    UsdGeom.PrimvarsAPI(curves_prim).CreatePrimvar(NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
+    img = UsdGeom.Imageable(curves_prim)
+    if settings.wire_visible:
+        img.MakeVisible()
+    else:
+        img.MakeInvisible()
+
+
+def apply(stage, settings):
+    """재질과 장면의 모든 충돌체 와이어프레임에 설정을 반영함."""
+    ensure_fill_material(stage, settings)
+    ensure_wire_material(stage, settings)
+    root = stage.GetPrimAtPath(SEARCH_ROOT)
+    if not root:
+        return
+    for prim in Usd.PrimRange(root):
+        if prim.IsA(UsdGeom.BasisCurves) and prim.GetName().endswith(WIRE_NAME):
+            style_wire(stage, prim, settings)

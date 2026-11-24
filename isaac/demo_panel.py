@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 import time
+from types import SimpleNamespace
 
 import carb.input
 import omni.kit.app
@@ -52,12 +53,16 @@ def load_modules():
     import evova_sim.camera_director as camera_director
     import evova_sim.camera_scenarios as camera_scenarios
     import evova_sim.collider_animation as collider_animation
+    import evova_sim.display_settings as display_settings
+    import evova_sim.display_window as display_window
     import evova_sim.splat_collider as splat_collider
     import evova_sim.splat_target as splat_target
     import evova_sim.vehicle_drive as vehicle_drive
 
     # 다른 모듈이 쓰는 모듈을 먼저 다시 불러옴
     for module in (
+        display_settings,
+        display_window,
         splat_collider,
         collider_animation,
         splat_target,
@@ -66,14 +71,28 @@ def load_modules():
         camera_scenarios,
     ):
         importlib.reload(module)
-    return collider_animation, splat_target, vehicle_drive, camera_director, camera_scenarios
+    return SimpleNamespace(
+        collider_animation=collider_animation,
+        splat_target=splat_target,
+        vehicle_drive=vehicle_drive,
+        camera_director=camera_director,
+        camera_scenarios=camera_scenarios,
+        display_settings=display_settings,
+        display_window=display_window,
+    )
 
 
 def main():
-    collider_animation, splat_target, vehicle_drive, camera_director, camera_scenarios = load_modules()
+    m = load_modules()
+    collider_animation, splat_target, vehicle_drive = m.collider_animation, m.splat_target, m.vehicle_drive
+    camera_director, camera_scenarios = m.camera_director, m.camera_scenarios
     stage = omni.usd.get_context().get_stage()
     splat_target.ensure_slot(stage)
     director = camera_director.get_director(PROJECT_ROOT)
+    # 표시 설정(충돌체 색, 와이어 굵기)을 불러와 장면에 맞춤
+    display = m.display_settings.load(PROJECT_ROOT)
+    m.display_settings.set_current(display)
+    m.display_settings.apply(stage, display)
 
     old = getattr(builtins, WINDOW_KEY, None)
     if old:
@@ -305,6 +324,7 @@ def main():
                 ui.Spacer(width=70)
                 ui.Button("Refresh list", clicked_fn=on_refresh)
                 ui.Button("Flip up/down", clicked_fn=on_flip)
+                ui.Button("Display...", clicked_fn=lambda: m.display_window.show_window(PROJECT_ROOT))
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:
                 progress["label"] = ui.Label("")

@@ -16,12 +16,13 @@ import numpy as np
 import omni.kit.app
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
-from . import splat_collider
+from . import display_settings, splat_collider
 
 DEFAULT_DURATION_S = 6.0
 DEFAULT_HOLD_S = 1.0
 PREVIEW_MESH_NAME = "ColliderPreview"
 PREVIEW_POINTS_NAME = "ColliderPreviewPoints"
+PREVIEW_WIRE_NAME = "ColliderPreviewWire"
 PREVIEW_MESH_COLOR = (1.0, 0.2, 0.8)
 PREVIEW_POINTS_COLOR = (1.0, 0.85, 0.1)
 PREVIEW_POINT_WIDTH_M = 0.02
@@ -53,6 +54,7 @@ class _Animation:
         parent = prim.GetPath().GetParentPath()
         self.mesh_path = parent.AppendChild(PREVIEW_MESH_NAME)
         self.points_path = parent.AppendChild(PREVIEW_POINTS_NAME)
+        self.wire_path = parent.AppendChild(PREVIEW_WIRE_NAME)
         self.local_xform = UsdGeom.Xformable(prim).GetLocalTransformation()
 
         # 중심에서 가까운 순서. convex는 점 순서, 나머지는 면 순서로 씀.
@@ -73,13 +75,20 @@ class _Animation:
 
     def _create_preview(self):
         # 재질은 최종 충돌체와 같이 쓰므로 장면 레이어에 만들고, 미리보기 prim과 바인딩만 세션 레이어에 둠
-        splat_collider.ensure_collider_material(self.stage)
+        settings = display_settings.current()
+        display_settings.ensure_fill_material(self.stage, settings)
+        display_settings.ensure_wire_material(self.stage, settings)
         with self._session():
             mesh = UsdGeom.Mesh.Define(self.stage, self.mesh_path)
             mesh.CreateDisplayColorAttr([Gf.Vec3f(*PREVIEW_MESH_COLOR)])
-            splat_collider.bind_collider_material(self.stage, mesh.GetPrim())
+            splat_collider.style_fill(self.stage, mesh.GetPrim())
             UsdGeom.Xformable(mesh).ClearXformOpOrder()
             UsdGeom.Xformable(mesh).AddTransformOp().Set(self.local_xform)
+
+            wire = UsdGeom.BasisCurves.Define(self.stage, self.wire_path)
+            UsdGeom.Xformable(wire).ClearXformOpOrder()
+            UsdGeom.Xformable(wire).AddTransformOp().Set(self.local_xform)
+            display_settings.style_wire(self.stage, wire.GetPrim(), settings)
 
             points = UsdGeom.Points.Define(self.stage, self.points_path)
             shown = self.splat_points.points
@@ -95,7 +104,7 @@ class _Animation:
 
     def _remove_preview(self):
         with self._session():
-            for path in (self.mesh_path, self.points_path):
+            for path in (self.mesh_path, self.wire_path, self.points_path):
                 if self.stage.GetPrimAtPath(path):
                     self.stage.RemovePrim(path)
 
@@ -138,6 +147,9 @@ class _Animation:
         if mesh is not None:
             with self._session():
                 splat_collider.set_mesh(self.stage.GetPrimAtPath(self.mesh_path), mesh)
+                display_settings.set_wire(
+                    self.stage.GetPrimAtPath(self.wire_path), mesh.vertices, mesh.face_counts, mesh.face_indices
+                )
         if elapsed >= duration + self.options["hold_s"]:
             self.finish(attach=True)
 

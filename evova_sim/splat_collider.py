@@ -17,6 +17,8 @@ from dataclasses import dataclass
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
+from . import display_settings
+
 METHODS = ("voxel", "alpha", "convex")
 DEFAULT_METHOD = "alpha"
 DEFAULT_VOXEL_SIZE_M = 0.1
@@ -26,16 +28,10 @@ DEFAULT_COLLIDER_NAME = "Collider"
 COLLIDER_FILE_SUFFIX = "_collider"
 COLLIDER_DIGEST_LENGTH = 8
 
-# 충돌체 표시용 반투명 재질 (안쪽의 3DGS가 비쳐 보이게 함)
-COLLIDER_MATERIAL_PATH = "/World/Looks/EvovaCollider"
-COLLIDER_MDL = "OmniPBR.mdl"
-COLLIDER_MDL_MATERIAL = "OmniPBR"
-COLLIDER_COLOR = (1.0, 0.2, 0.8)
-COLLIDER_EMISSIVE_INTENSITY = 300.0
-COLLIDER_OPACITY = 0.25
-# RTX가 읽는 그림자 끄기 primvar
-NO_SHADOW_PRIMVAR = "doNotCastShadows"
 COLLIDER_ROOT_PRIM = "Collider"
+COLLIDER_MESH_NAME = "Mesh"
+# 충돌체 파일 구조가 바뀌면 올림 (메시가 같아도 새 파일을 만들도록 해시에 넣음)
+COLLIDER_FORMAT = 2
 
 # 6방향 이웃 (축, 부호)
 _FACE_DIRECTIONS = [(axis, sign) for axis in range(3) for sign in (1, -1)]
@@ -245,61 +241,37 @@ def set_mesh(mesh_prim, mesh):
 
 
 def _mesh_digest(mesh):
-    h = hashlib.sha1()
+    h = hashlib.sha1(f"format{COLLIDER_FORMAT}".encode())
     for array in (mesh.vertices.astype(np.float32), mesh.face_counts, mesh.face_indices):
         h.update(np.ascontiguousarray(array).tobytes())
     return h.hexdigest()[:COLLIDER_DIGEST_LENGTH]
 
 
 def _write_collider_file(path, mesh):
+    """충돌체 파일: /Collider 아래에 충돌 메시(Mesh)와 표시용 모서리 선(Wire)을 둠."""
     # 장면이 참조 중인 레이어를 그 자리에서 비우고 다시 쓰면 Isaac Sim이 튕기므로, 새 레이어를 만들어 내보내기만 함
     layer = Sdf.Layer.CreateAnonymous(".usdc")
     stage = Usd.Stage.Open(layer)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 
-    mesh_prim = UsdGeom.Mesh.Define(stage, f"/{COLLIDER_ROOT_PRIM}").GetPrim()
+    root = UsdGeom.Xform.Define(stage, f"/{COLLIDER_ROOT_PRIM}").GetPrim()
+    mesh_prim = UsdGeom.Mesh.Define(stage, f"/{COLLIDER_ROOT_PRIM}/{COLLIDER_MESH_NAME}").GetPrim()
     set_mesh(mesh_prim, mesh)
     UsdPhysics.CollisionAPI.Apply(mesh_prim)
     UsdPhysics.MeshCollisionAPI.Apply(mesh_prim).CreateApproximationAttr(UsdPhysics.Tokens.none)
+    wire = UsdGeom.BasisCurves.Define(stage, f"/{COLLIDER_ROOT_PRIM}/{display_settings.WIRE_NAME}").GetPrim()
+    display_settings.set_wire(wire, mesh.vertices, mesh.face_counts, mesh.face_indices)
 
-    stage.SetDefaultPrim(mesh_prim)
+    stage.SetDefaultPrim(root)
     layer.Export(path)
 
 
-def ensure_collider_material(stage):
-    """충돌체용 반투명 재질을 만들고 돌려줌. 이미 있으면 값만 다시 맞춤.
-
-    Isaac Sim RTX는 UsdPreviewSurface의 opacity를 무시해서 OmniPBR(MDL)의 enable_opacity를 씀.
-    """
-    material = UsdShade.Material.Define(stage, COLLIDER_MATERIAL_PATH)
-    shader_path = f"{COLLIDER_MATERIAL_PATH}/Shader"
-    existing = UsdShade.Shader(stage.GetPrimAtPath(shader_path))
-    if existing and existing.GetIdAttr().Get():
-        # 예전 UsdPreviewSurface 셰이더가 남아 있으면 지우고 다시 만듦
-        stage.RemovePrim(shader_path)
-    shader = UsdShade.Shader.Define(stage, shader_path)
-    shader.SetSourceAsset(COLLIDER_MDL, "mdl")
-    shader.SetSourceAssetSubIdentifier(COLLIDER_MDL_MATERIAL, "mdl")
-    inputs = {
-        "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*COLLIDER_COLOR)),
-        "enable_opacity": (Sdf.ValueTypeNames.Bool, True),
-        "opacity_constant": (Sdf.ValueTypeNames.Float, COLLIDER_OPACITY),
-        "enable_emission": (Sdf.ValueTypeNames.Bool, True),
-        "emissive_color": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*COLLIDER_COLOR)),
-        "emissive_intensity": (Sdf.ValueTypeNames.Float, COLLIDER_EMISSIVE_INTENSITY),
-    }
-    for name, (type_name, value) in inputs.items():
-        shader.CreateInput(name, type_name).Set(value)
-    out = shader.ConnectableAPI()
-    material.CreateSurfaceOutput("mdl").ConnectToSource(out, "out")
-    material.CreateDisplacementOutput("mdl").ConnectToSource(out, "out")
-    material.CreateVolumeOutput("mdl").ConnectToSource(out, "out")
-    return material
-
-
-def bind_collider_material(stage, prim):
-    material = ensure_collider_material(stage)
+def style_fill(stage, prim):
+    """충돌체 면: 반투명 재질, 양면 표시, 그림자 없음."""
+    material = display_settings.material(
+        stage, display_settings.FILL_MATERIAL_PATH, display_settings.ensure_fill_material
+    )
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
     # 껍질 안쪽 면도 보이게 함
     UsdGeom.Mesh(prim).CreateDoubleSidedAttr().Set(True)
@@ -308,7 +280,7 @@ def bind_collider_material(stage, prim):
 
 def disable_shadows(prim):
     """RTX에서 그림자를 드리우지 않게 함 (표시용 메시가 도로에 그림자를 만들지 않도록)."""
-    UsdGeom.PrimvarsAPI(prim).CreatePrimvar(NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
+    UsdGeom.PrimvarsAPI(prim).CreatePrimvar(display_settings.NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
 
 
 def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME, visible=False):
@@ -332,7 +304,10 @@ def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME
     xformable = UsdGeom.Xformable(collider)
     xformable.ClearXformOpOrder()
     xformable.AddTransformOp().Set(UsdGeom.Xformable(prim).GetLocalTransformation())
-    bind_collider_material(stage, collider)
+    style_fill(stage, stage.GetPrimAtPath(collider_path.AppendChild(COLLIDER_MESH_NAME)))
+    display_settings.style_wire(
+        stage, stage.GetPrimAtPath(collider_path.AppendChild(display_settings.WIRE_NAME)), display_settings.current()
+    )
 
     imageable = UsdGeom.Imageable(collider)
     if visible:
