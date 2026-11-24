@@ -12,7 +12,7 @@ import sys
 import omni.usd
 
 PROJECT_ROOT = r"C:\Users\wh\Obsidian\lewohy\Home\IsaacSim\.workspace\evova-editing-demo"
-SPLAT_PATH = "/World/Target/Visual/Splat"
+SPLAT_PATH = "/World/CarSlot/Target/Visual/Splat"
 METHOD = "convex"  # "voxel" | "alpha" | "convex"
 ANIMATE = True
 DURATION_S = 6.0
