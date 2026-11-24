@@ -15,7 +15,7 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.physx import get_physx_interface
 from omni.ui import color as cl
 from omni.ui import scene as sc
-from pxr import Gf, PhysxSchema
+from pxr import Gf, PhysxSchema, Usd, UsdGeom
 
 # 목표 속도 유지용 PI 제어. 비례만 쓰면 목표 아래에서 멈춰서(40km/h 목표에 35km/h) 적분을 더함.
 ACCEL_KP = 0.2  # 목표 속도와 1km/h 차이당 페달 값
@@ -181,10 +181,24 @@ def replace_controller(stage):
 def remove_speed_overlay():
     overlay = getattr(builtins, OVERLAY_KEY, None)
     if overlay:
-        viewport_window, scene_view = overlay
+        viewport_window, scene_view, *rest = overlay
+        for sub in rest:
+            sub.unsubscribe()
         viewport_window.viewport_api.remove_scene_view(scene_view)
         scene_view.scene.clear()
         delattr(builtins, OVERLAY_KEY)
+
+
+def vehicle_position(controller):
+    """차의 현재 위치. Play 중에는 물리 엔진 값을, 멈춰 있으면 장면에 저장된 위치를 씀."""
+    if omni.timeline.get_timeline_interface().is_playing():
+        result = get_physx_interface().get_rigidbody_transformation(controller.vehicle_path)
+        if result and result.get("ret_val"):
+            return tuple(result["position"])
+    prim = omni.usd.get_context().get_stage().GetPrimAtPath(controller.vehicle_path)
+    if not prim:
+        return None
+    return tuple(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation())
 
 
 def attach_speed_overlay(controller):
@@ -199,16 +213,19 @@ def attach_speed_overlay(controller):
                 with sc.Transform(look_at=sc.Transform.LookAt.CAMERA, scale_to=sc.Space.SCREEN):
                     text = sc.Label("0 km/h", alignment=ui.Alignment.CENTER, color=cl(LABEL_COLOR), size=LABEL_SIZE)
     viewport_window.viewport_api.add_scene_view(scene_view)
-    setattr(builtins, OVERLAY_KEY, (viewport_window, scene_view))
 
-    def update(c):
-        if c.position is None:
+    # 물리 스텝이 아니라 화면 프레임마다 옮김. 멈춘 상태에서 차가 출발 위치로 돌아가도 라벨이 따라감.
+    def update(_event):
+        p = vehicle_position(controller)
+        if p is None:
             return
-        text.text = f"{c.speed_kmh:.0f} km/h"
-        p = c.position
+        playing = omni.timeline.get_timeline_interface().is_playing()
+        text.text = f"{controller.speed_kmh if playing else 0.0:.0f} km/h"
         label_xform.transform = sc.Matrix44.get_translation_matrix(p[0], p[1], p[2] + LABEL_HEIGHT)
 
-    controller.add_listener(update)
+    stream = omni.kit.app.get_app().get_update_event_stream()
+    sub = stream.create_subscription_to_pop(update, name="evova speed overlay")
+    setattr(builtins, OVERLAY_KEY, (viewport_window, scene_view, sub))
 
 
 def on_next_update(fn):
