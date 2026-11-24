@@ -1,8 +1,9 @@
 """EVOVA 시연용 제어판.
 
-차량 자리에 3DGS 원본(Raw)이나 편집본(Edited)을 골라 불러옴.
+차량 자리에 3DGS 원본(Raw)이나 편집본(Edited)을 골라 보여줌.
 충돌체 생성 애니메이션과 같은 조건의 자동 주행도 버튼으로 진행함.
-차량 자리(/World/CarSlot)를 뷰포트에서 옮기거나 돌리면 불러온 3DGS도 그 위치와 방향을 따름.
+차량 자리(/World/CarSlot)를 뷰포트에서 옮기거나 돌리면 3DGS도 그 위치와 방향을 따름.
+고른 3DGS는 미리 땅 아래에 불러 두므로 Load는 바로 바뀜. 새 파일을 처음 그릴 때만 진행 막대를 띄움.
 evova_sim 모듈을 매번 새로 불러와서, 모듈을 고친 내용이 바로 반영됨.
 """
 
@@ -11,7 +12,9 @@ import importlib
 import os
 import shutil
 import sys
+import time
 
+import omni.kit.app
 import omni.timeline
 import omni.ui as ui
 import omni.usd
@@ -27,6 +30,7 @@ NO_FILES = "(no .ply)"
 
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
+PROGRESS_KEY = "_evova_demo_progress"
 
 
 def load_modules():
@@ -55,15 +59,22 @@ def main():
     old = getattr(builtins, WINDOW_KEY, None)
     if old:
         old.destroy()
+    old_progress = getattr(builtins, PROGRESS_KEY, None)
+    if old_progress:
+        old_progress.unsubscribe()
     controller = vehicle_drive.replace_controller(stage)
     vehicle_drive.attach_speed_overlay(controller)
 
-    # 불러온 3DGS 정보 (Flip과 Edited의 보정값 대체용). 패널을 다시 띄워도 유지함.
-    state = getattr(builtins, STATE_KEY, None) or {"loaded": None, "raw_alignment": None}
+    # variant별 불러온 ply 이름과 보정값. 패널을 다시 띄워도 유지함.
+    state = getattr(builtins, STATE_KEY, None) or {}
+    # 예전 버전 패널이 남긴 상태에는 없는 항목이 있을 수 있어서 채워 둠
+    state.setdefault("alignment", {})
+    state.setdefault("warm_until", {})
     setattr(builtins, STATE_KEY, state)
 
     labels = {}
     combos = {}
+    progress = {"model": None, "label": None, "frame": None}
 
     def status(key, text):
         labels[key].text = text
@@ -71,9 +82,25 @@ def main():
     def current_stage():
         return omni.usd.get_context().get_stage()
 
-    def collider_prim():
-        prim = current_stage().GetPrimAtPath(splat_target.COLLIDER_PATH)
-        return prim if prim and prim.IsValid() else None
+    # --- 진행 막대 ---
+
+    def update_progress(_event=None):
+        now = time.time()
+        waiting = {v: t for v, t in state["warm_until"].items() if t > now}
+        frame = progress["frame"]
+        if not waiting:
+            frame.visible = False
+            return
+        variant, until = max(waiting.items(), key=lambda item: item[1])
+        frac = 1.0 - (until - now) / splat_target.RENDER_WARMUP_S
+        frame.visible = True
+        progress["model"].set_value(max(0.0, min(1.0, frac)))
+        progress["label"].text = f"Loading {variant} 3DGS into renderer... {until - now:3.1f}s"
+
+    def start_warmup(variant):
+        state["warm_until"][variant] = time.time() + splat_target.RENDER_WARMUP_S
+
+    # --- 3DGS ---
 
     def combo_items(variant):
         return splat_target.list_plys(PROJECT_ROOT, variant) or [NO_FILES]
@@ -84,32 +111,33 @@ def main():
         name = items[index] if 0 <= index < len(items) else NO_FILES
         return None if name == NO_FILES else name
 
-    def on_reset_all():
-        vehicle_drive.stop_drive(controller)
-        splat_target.reset(current_stage())
-        state["loaded"] = None
-        status("splat", "3DGS: none")
-        status("collider", "Collider: none")
+    def splat_label():
+        shown = splat_target.shown_variant(current_stage())
+        if not shown:
+            return "3DGS: none"
+        alignment = state["alignment"].get(shown)
+        extra = f" (up {alignment.up}, x{alignment.scale:.2f})" if alignment else ""
+        return f"3DGS: {shown} / {splat_target.loaded_name(current_stage(), shown)}{extra}"
 
-    def on_load(variant):
+    def prepare(variant, then=None):
+        """고른 ply를 땅 아래에 미리 불러 둠. 새로 불렀으면 렌더러가 그릴 시간을 진행 막대로 보여줌."""
         name = selected(variant)
         if not name:
-            status("splat", f"3DGS: no {variant} .ply in data/{variant}")
+            if then:
+                status("splat", f"3DGS: no .ply in data/{variant}")
             return
-        omni.timeline.get_timeline_interface().stop()
-        # 붙어 있던 충돌체는 이전 3DGS 기준이라 비활성화함 (숨기기만 하면 물리 디버그 와이어프레임과 충돌이 남음)
-        status("collider", "Collider: none (press Build)")
-        fallback = state["raw_alignment"] if variant == "edited" else None
+        fallback = state["alignment"].get("raw") if variant == "edited" else None
 
-        def done(alignment):
+        def done(alignment, fresh):
             if alignment is None:
                 return
-            state["loaded"] = {"variant": variant, "name": name, "alignment": alignment}
-            if variant == "raw":
-                state["raw_alignment"] = alignment
-            status("splat", f"3DGS: {variant} / {name} (up {alignment.up}, x{alignment.scale:.2f})")
+            state["alignment"][variant] = alignment
+            if fresh:
+                start_warmup(variant)
+            if then:
+                then()
 
-        splat_target.load_splat(
+        splat_target.prepare(
             current_stage(),
             PROJECT_ROOT,
             variant,
@@ -119,20 +147,34 @@ def main():
             done,
         )
 
+    def on_load(variant):
+        omni.timeline.get_timeline_interface().stop()
+
+        def show():
+            splat_target.show(current_stage(), variant)
+            status("splat", splat_label())
+            status("collider", "Collider: none (press Build)")
+
+        prepare(variant, then=show)
+
+    def on_reset_all():
+        vehicle_drive.stop_drive(controller)
+        splat_target.show(current_stage(), None)
+        status("splat", "3DGS: none")
+        status("collider", "Collider: none")
+
     def on_flip():
-        loaded = state["loaded"]
-        if not loaded:
+        shown = splat_target.shown_variant(current_stage())
+        if not shown:
             status("splat", "3DGS: load a 3DGS first")
             return
-        splat_target.deactivate_collider(current_stage())
-        status("collider", "Collider: none (press Build)")
-        alignment = splat_target.flip_loaded(
-            current_stage(), PROJECT_ROOT, loaded["variant"], loaded["name"], loaded["alignment"]
+        splat_target.deactivate_colliders(current_stage())
+        name = splat_target.loaded_name(current_stage(), shown)
+        state["alignment"][shown] = splat_target.flip(
+            current_stage(), PROJECT_ROOT, shown, name, state["alignment"][shown]
         )
-        loaded["alignment"] = alignment
-        if loaded["variant"] == "raw":
-            state["raw_alignment"] = alignment
-        status("splat", f"3DGS: {loaded['variant']} / {loaded['name']} (up {alignment.up}, x{alignment.scale:.2f})")
+        status("splat", splat_label())
+        status("collider", "Collider: none (press Build)")
 
     def on_refresh():
         for variant in splat_target.VARIANTS:
@@ -144,11 +186,16 @@ def main():
             for name in items:
                 model.append_child_item(None, ui.SimpleStringModel(name))
             combos[variant] = (combo, items)
+        for variant in splat_target.VARIANTS:
+            prepare(variant)
+
+    # --- 충돌체 ---
 
     method_collection = ui.RadioCollection()
 
     def on_build():
-        if not state["loaded"]:
+        shown = splat_target.shown_variant(current_stage())
+        if not shown:
             status("collider", "Collider: load a 3DGS first")
             return
         omni.timeline.get_timeline_interface().stop()
@@ -159,17 +206,18 @@ def main():
 
         animation = collider_animation.animate_splat_collider(
             current_stage(),
-            splat_target.SPLAT_PATH,
+            splat_target.splat_path(shown),
             method=method,
             duration_s=BUILD_DURATION_S,
-            collider_name=os.path.basename(splat_target.COLLIDER_PATH),
+            collider_name=os.path.basename(splat_target.collider_path(shown)),
             visible=SHOW_COLLIDER_MESH,
             on_done=done,
         )
         status("collider", f"Collider: building {method} ({animation.final_mesh.faces} faces)...")
 
     def on_toggle_collider():
-        prim = collider_prim()
+        shown = splat_target.shown_variant(current_stage())
+        prim = current_stage().GetPrimAtPath(splat_target.collider_path(shown)) if shown else None
         if not prim or not prim.IsActive():
             status("collider", "Collider: none (press Build)")
             return
@@ -178,6 +226,8 @@ def main():
             img.MakeVisible()
         else:
             img.MakeInvisible()
+
+    # --- 주행 ---
 
     def on_start():
         vehicle_drive.restart_drive(controller, speed_model.as_float)
@@ -191,7 +241,7 @@ def main():
 
     controller.add_listener(on_step)
 
-    window = ui.Window("EVOVA Demo", width=480, height=330)
+    window = ui.Window("EVOVA Demo", width=480, height=360)
     with window.frame:
         with ui.VStack(spacing=8, height=0):
             ui.Button("Reset", height=28, clicked_fn=on_reset_all)
@@ -201,12 +251,19 @@ def main():
                     ui.Label("3DGS" if variant == "raw" else "", width=70)
                     ui.Label(variant.capitalize(), width=50)
                     items = combo_items(variant)
-                    combos[variant] = (ui.ComboBox(0, *items), items)
+                    combo = ui.ComboBox(0, *items)
+                    combos[variant] = (combo, items)
+                    # 다른 파일을 고르면 바로 땅 아래에 미리 불러 둠
+                    combo.model.add_item_changed_fn(lambda _m, _i, v=variant: prepare(v))
                     ui.Button("Load", width=60, clicked_fn=lambda v=variant: on_load(v))
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
                 ui.Button("Refresh list", clicked_fn=on_refresh)
                 ui.Button("Flip up/down", clicked_fn=on_flip)
+            progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
+            with progress["frame"]:
+                progress["label"] = ui.Label("")
+                progress["model"] = ui.ProgressBar(height=14).model
             ui.Separator()
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Collider", width=70)
@@ -225,11 +282,19 @@ def main():
                 ui.Button("Start", clicked_fn=on_start)
                 ui.Button("Stop", clicked_fn=on_stop)
             ui.Separator()
-            labels["splat"] = ui.Label("3DGS: (current scene)")
+            labels["splat"] = ui.Label("")
             labels["collider"] = ui.Label("Collider: (current scene)")
             labels["drive"] = ui.Label("Drive: stopped")
 
+    stream = omni.kit.app.get_app().get_update_event_stream()
+    setattr(builtins, PROGRESS_KEY, stream.create_subscription_to_pop(update_progress, name="evova demo progress"))
     setattr(builtins, WINDOW_KEY, window)
+
+    # 두 3DGS를 미리 불러 둠 (Edited가 Raw 보정값을 쓸 수 있도록 Raw 먼저)
+    if not splat_target.shown_variant(stage):
+        splat_target.show(stage, None)
+    prepare("raw", then=lambda: prepare("edited"))
+    status("splat", splat_label())
     print("EVOVA Demo panel ready")
 
 

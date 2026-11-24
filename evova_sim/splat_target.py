@@ -1,12 +1,16 @@
-"""장면의 차량 자리(placeholder)에 3DGS를 불러와 배치함.
+"""장면의 차량 자리(placeholder)에 3DGS 원본(raw)과 편집본(edited)을 불러와 배치함.
 
 구조:
-    /World/CarSlot                  사용자가 옮기고 돌리는 자리 (위치와 방향)
-        Marker                      3DGS가 없을 때 보이는 차 크기 반투명 상자 (충돌 없음)
-        Target                      ply 단위를 미터로 바꾸는 배율
-            Visual                  ply 좌표 보정 (중심과 바닥 → 원점, 위쪽 축 → Z, 길이 방향 → +X)
-                Splat               변환된 splat .usdc 참조
-                Collider            splat_collider가 붙이는 충돌체
+    /World/CarSlot                      사용자가 옮기고 돌리는 자리 (위치와 방향)
+        Marker                          3DGS가 안 보일 때 보이는 차 크기 반투명 상자 (충돌 없음)
+        Target
+            raw | edited                대기 위치(땅 아래)와 자리 사이를 오가는 이동만 가짐
+                Align                   ply 좌표 보정 (배율, 위쪽 축 → Z, 길이 방향 → +X, 중심과 바닥 → 원점)
+                    Splat               변환된 splat .usdc 참조
+                    Collider            splat_collider가 붙이는 충돌체
+
+3DGS는 숨기거나 비활성화했다가 다시 보이게 하면 렌더러가 데이터를 처음부터 만들어서 5초쯤 걸림.
+그래서 두 3DGS를 모두 불러 둔 채 안 쓰는 쪽을 땅 아래로 치워 두고, 바꿀 때는 위치만 옮겨서 바로 바뀌게 함.
 
 ply마다 좌표 보정값은 ply 옆의 <이름>.align.json에 둠. 없으면 가우시안 분포로 추정해서 만듦.
 """
@@ -24,15 +28,19 @@ VARIANTS = ("raw", "edited")
 SLOT_PATH = "/World/CarSlot"
 MARKER_PATH = f"{SLOT_PATH}/Marker"
 TARGET_PATH = f"{SLOT_PATH}/Target"
-VISUAL_PATH = f"{TARGET_PATH}/Visual"
-SPLAT_PATH = f"{VISUAL_PATH}/Splat"
-COLLIDER_PATH = f"{VISUAL_PATH}/Collider"
 LEGACY_TARGET_PATH = "/World/Target"
+LEGACY_VISUAL_PATH = f"{TARGET_PATH}/Visual"
+NAME_KEY = "evova:splatName"
 
 SPLAT_SUFFIX = "_splat.usdc"
 ALIGN_SUFFIX = ".align.json"
 SPLAT_PRIM_NAME = "Splat"
 SPLAT_UP_AXIS = "Z"  # 메타데이터만 장면과 맞춤 (점 좌표는 원본 축 그대로)
+
+# 안 쓰는 3DGS를 치워 두는 위치 (자리 기준, m)
+PARK_OFFSET = (0.0, 0.0, -1000.0)
+# 새 3DGS를 렌더러가 처음 그리기까지 걸리는 시간 (RTX, 가우시안 31만 개 기준 실측 약 5초)
+RENDER_WARMUP_S = 5.5
 
 # 자동 추정에 쓰는 값
 CAR_LENGTH_M = 5.0
@@ -46,6 +54,22 @@ MARKER_SIZE = (CAR_LENGTH_M, 2.0, 1.5)
 MARKER_MATERIAL_PATH = "/World/Looks/EvovaSlotMarker"
 MARKER_COLOR = (0.2, 0.8, 1.0)
 MARKER_OPACITY = 0.15
+
+
+def variant_root(variant):
+    return f"{TARGET_PATH}/{variant}"
+
+
+def align_path(variant):
+    return f"{variant_root(variant)}/Align"
+
+
+def splat_path(variant):
+    return f"{align_path(variant)}/{SPLAT_PRIM_NAME}"
+
+
+def collider_path(variant):
+    return f"{align_path(variant)}/Collider"
 
 
 @dataclass
@@ -68,8 +92,7 @@ def list_plys(project_root, variant):
 
 
 def asset_files(project_root, variant, name):
-    folder = os.path.join(project_root, "data", variant)
-    base = os.path.join(folder, name)
+    base = os.path.join(project_root, "data", variant, name)
     return base + ".ply", base + SPLAT_SUFFIX, base + ALIGN_SUFFIX
 
 
@@ -113,34 +136,32 @@ def save_alignment(path, alignment):
         json.dump(asdict(alignment), f, indent=2)
 
 
-def flipped(alignment, positions, opacities):
-    """위쪽 방향을 뒤집은 보정값. 바닥 높이는 반대쪽 끝으로 다시 잡음."""
-    up = "y_up" if alignment.up == "y_down" else "y_down"
-    estimated = estimate_alignment(positions, opacities, up)
-    return Alignment(**{**asdict(alignment), "up": up, "ground_y": estimated.ground_y})
-
-
-def apply_alignment(stage, alignment):
-    target = UsdGeom.Xform.Define(stage, TARGET_PATH)
-    target.ClearXformOpOrder()
-    target.AddScaleOp().Set(Gf.Vec3f(alignment.scale))
-
-    # 점에 적용되는 순서: 중심과 바닥을 원점으로 이동 → 위쪽 축을 Z로 회전 → 길이 방향을 +X로 회전
+def apply_alignment(stage, variant, alignment):
+    # 점에 적용되는 순서: 중심과 바닥을 원점으로 이동 → 위쪽 축을 Z로 회전 → 길이 방향을 +X로 회전 → 배율
     y_down = alignment.up == "y_down"
-    visual = UsdGeom.Xform.Define(stage, VISUAL_PATH)
-    visual.ClearXformOpOrder()
-    visual.AddRotateZOp().Set(-alignment.heading_deg if y_down else alignment.heading_deg)
-    visual.AddRotateXOp().Set(-90.0 if y_down else 90.0)
-    visual.AddTranslateOp(opSuffix="center").Set(
-        Gf.Vec3d(-alignment.center_x, -alignment.ground_y, -alignment.center_z)
-    )
+    align = UsdGeom.Xform.Define(stage, align_path(variant))
+    align.ClearXformOpOrder()
+    align.AddScaleOp().Set(Gf.Vec3f(alignment.scale))
+    align.AddRotateZOp().Set(-alignment.heading_deg if y_down else alignment.heading_deg)
+    align.AddRotateXOp().Set(-90.0 if y_down else 90.0)
+    align.AddTranslateOp(opSuffix="center").Set(Gf.Vec3d(-alignment.center_x, -alignment.ground_y, -alignment.center_z))
 
 
-def splat_arrays(stage):
-    prim = stage.GetPrimAtPath(SPLAT_PATH)
+def splat_arrays(stage, variant):
+    prim = stage.GetPrimAtPath(splat_path(variant))
     positions = np.asarray(prim.GetAttribute("positions").Get(), dtype=np.float64)
     opacities = np.asarray(prim.GetAttribute("opacities").Get(), dtype=np.float64)
     return positions, opacities
+
+
+def flip(stage, project_root, variant, name, alignment):
+    """위쪽 방향을 뒤집어 다시 배치하고 보정 파일에 저장함. 바닥 높이는 반대쪽 끝으로 다시 잡음."""
+    up = "y_up" if alignment.up == "y_down" else "y_down"
+    estimated = estimate_alignment(*splat_arrays(stage, variant), up)
+    new = Alignment(**{**asdict(alignment), "up": up, "ground_y": estimated.ground_y})
+    apply_alignment(stage, variant, new)
+    save_alignment(asset_files(project_root, variant, name)[2], new)
+    return new
 
 
 # --- 차량 자리 ---
@@ -162,19 +183,26 @@ def _ensure_marker_material(stage):
 
 
 def ensure_slot(stage):
-    """차량 자리를 만듦. 예전 /World/Target이 있으면 그 위치와 방향을 자리로 옮기고 지움."""
-    slot_prim = stage.GetPrimAtPath(SLOT_PATH)
-    if not slot_prim:
+    """차량 자리를 만듦. 예전 구조(/World/Target, Target/Visual)가 있으면 위치와 방향만 넘겨받고 지움."""
+    if not stage.GetPrimAtPath(SLOT_PATH):
         position, yaw = SLOT_DEFAULT_POSITION, SLOT_DEFAULT_YAW_DEG
         legacy = stage.GetPrimAtPath(LEGACY_TARGET_PATH)
         if legacy:
             translate, rotate, _, _, _ = UsdGeom.XformCommonAPI(legacy).GetXformVectors(Usd.TimeCode.Default())
             position, yaw = tuple(translate), rotate[2]
-            stage.RemovePrim(LEGACY_TARGET_PATH)
         slot = UsdGeom.Xform.Define(stage, SLOT_PATH)
         xf = UsdGeom.XformCommonAPI(slot)
         xf.SetTranslate(Gf.Vec3d(*position))
         xf.SetRotate(Gf.Vec3f(0.0, 0.0, yaw))
+    for old in (LEGACY_TARGET_PATH, LEGACY_VISUAL_PATH):
+        if stage.GetPrimAtPath(old):
+            stage.RemovePrim(old)
+    target = stage.GetPrimAtPath(TARGET_PATH)
+    if target:
+        # 예전에는 Target에 배율과 비활성화를 썼음. 지금은 변형 없이 항상 활성 상태로 둠.
+        target.SetActive(True)
+        UsdGeom.Xformable(target).ClearXformOpOrder()
+    UsdGeom.Xform.Define(stage, TARGET_PATH)
 
     marker = UsdGeom.Cube.Define(stage, MARKER_PATH)
     marker.CreateSizeAttr(1.0)
@@ -184,27 +212,44 @@ def ensure_slot(stage):
     UsdShade.MaterialBindingAPI.Apply(marker.GetPrim()).Bind(_ensure_marker_material(stage))
 
 
-def set_loaded(stage, loaded):
-    """3DGS가 있으면 자리 표시 상자를 숨기고, 없으면 3DGS와 충돌체를 빼고 상자를 보임."""
+def loaded_name(stage, variant):
+    prim = stage.GetPrimAtPath(variant_root(variant))
+    return prim.GetCustomDataByKey(NAME_KEY) if prim else None
+
+
+def shown_variant(stage):
+    for variant in VARIANTS:
+        prim = stage.GetPrimAtPath(variant_root(variant))
+        if prim and loaded_name(stage, variant):
+            translate = UsdGeom.XformCommonAPI(prim).GetXformVectors(Usd.TimeCode.Default())[0]
+            if abs(translate[2] - PARK_OFFSET[2]) > 1.0:
+                return variant
+    return None
+
+
+def deactivate_colliders(stage):
+    for variant in VARIANTS:
+        prim = stage.GetPrimAtPath(collider_path(variant))
+        if prim:
+            prim.SetActive(False)
+
+
+def show(stage, variant):
+    """variant를 자리로 올리고 나머지는 땅 아래로 치움. None이면 모두 치우고 자리 상자를 보임.
+
+    위치만 옮기므로 렌더러가 데이터를 다시 만들지 않아 바로 바뀜. 이전 충돌체는 모두 뺌 (Build로 다시 만듦).
+    """
+    deactivate_colliders(stage)
+    for v in VARIANTS:
+        prim = stage.GetPrimAtPath(variant_root(v))
+        if prim:
+            offset = (0.0, 0.0, 0.0) if v == variant else PARK_OFFSET
+            UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(*offset))
     marker = UsdGeom.Imageable(stage.GetPrimAtPath(MARKER_PATH))
-    if loaded:
+    if variant:
         marker.MakeInvisible()
     else:
         marker.MakeVisible()
-    target = stage.GetPrimAtPath(TARGET_PATH)
-    if target:
-        target.SetActive(loaded)
-
-
-def deactivate_collider(stage):
-    prim = stage.GetPrimAtPath(COLLIDER_PATH)
-    if prim:
-        prim.SetActive(False)
-
-
-def reset(stage):
-    deactivate_collider(stage)
-    set_loaded(stage, False)
 
 
 # --- 불러오기 ---
@@ -239,39 +284,48 @@ def _run_in_background(work, on_finished):
     holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(poll)
 
 
-def load_splat(stage, project_root, variant, name, fallback_alignment, on_status, on_done):
-    """data/<variant>/<name>.ply를 차량 자리에 불러옴.
+def prepare(stage, project_root, variant, name, fallback_alignment, on_status, on_done):
+    """data/<variant>/<name>.ply를 불러 둠. 이미 같은 이름이 불려 있으면 아무것도 안 함.
 
-    변환된 .usdc가 없으면 백그라운드에서 변환함.
+    새로 불러오면 땅 아래 대기 위치에 둠 (보이는 중이던 variant면 자리에 그대로 둠).
+    .usdc가 없으면 백그라운드에서 변환함.
     있으면 다시 변환하지 않음 (참조 중인 파일을 덮어쓰면 Isaac Sim이 튕길 수 있음).
     보정값은 <name>.align.json → fallback_alignment → 자동 추정 순서로 정하고, 자동 추정이면 파일로 남김.
-    on_done(alignment or None)은 메인 스레드에서 불림.
+    on_done(alignment or None, fresh)는 메인 스레드에서 불림. fresh는 렌더러가 새로 그려야 하는지 여부임.
     """
-    ply_path, usdc_path, align_path = asset_files(project_root, variant, name)
+    ply_path, usdc_path, align_file = asset_files(project_root, variant, name)
 
     def place():
         ensure_slot(stage)
-        deactivate_collider(stage)
-        set_loaded(stage, True)
-        splat = stage.DefinePrim(SPLAT_PATH)
-        refs = splat.GetReferences()
-        refs.ClearReferences()
-        root_dir = os.path.dirname(stage.GetRootLayer().realPath)
-        refs.AddReference(os.path.relpath(usdc_path, root_dir).replace(os.sep, "/"))
+        root = stage.GetPrimAtPath(variant_root(variant))
+        if not root:
+            root = UsdGeom.Xform.Define(stage, variant_root(variant)).GetPrim()
+            UsdGeom.XformCommonAPI(root).SetTranslate(Gf.Vec3d(*PARK_OFFSET))
+        fresh = loaded_name(stage, variant) != name
+        if fresh:
+            collider = stage.GetPrimAtPath(collider_path(variant))
+            if collider:
+                collider.SetActive(False)
+            splat = stage.DefinePrim(splat_path(variant))
+            refs = splat.GetReferences()
+            refs.ClearReferences()
+            root_dir = os.path.dirname(stage.GetRootLayer().realPath)
+            refs.AddReference(os.path.relpath(usdc_path, root_dir).replace(os.sep, "/"))
+            root.SetCustomDataByKey(NAME_KEY, name)
 
-        alignment = load_alignment(align_path) or fallback_alignment
+        alignment = load_alignment(align_file) or fallback_alignment
         if alignment is None:
-            alignment = estimate_alignment(*splat_arrays(stage))
-            save_alignment(align_path, alignment)
-        apply_alignment(stage, alignment)
-        on_done(alignment)
+            alignment = estimate_alignment(*splat_arrays(stage, variant))
+            save_alignment(align_file, alignment)
+        apply_alignment(stage, variant, alignment)
+        on_done(alignment, fresh)
 
     if os.path.exists(usdc_path):
         place()
         return
     if not os.path.exists(ply_path):
         on_status(f"missing data/{variant}/{name}.ply")
-        on_done(None)
+        on_done(None, False)
         return
 
     on_status(f"converting {name}.ply...")
@@ -279,16 +333,8 @@ def load_splat(stage, project_root, variant, name, fallback_alignment, on_status
     def finished(error):
         if error:
             on_status(f"convert failed: {error}")
-            on_done(None)
+            on_done(None, False)
         else:
             place()
 
     _run_in_background(lambda: convert(ply_path, usdc_path), finished)
-
-
-def flip_loaded(stage, project_root, variant, name, alignment):
-    """불러온 3DGS의 위쪽 방향을 뒤집고 보정 파일에 저장함."""
-    new = flipped(alignment, *splat_arrays(stage))
-    apply_alignment(stage, new)
-    save_alignment(asset_files(project_root, variant, name)[2], new)
-    return new
