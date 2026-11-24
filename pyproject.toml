@@ -5,3 +5,16 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = []
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".isaac-ref", ".claude/skills"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
