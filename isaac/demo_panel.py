@@ -98,6 +98,9 @@ def main():
     m.display_settings.apply(stage, display)
     # 와이어프레임을 기즈모처럼 그리는 관리자 (표시 방식이 gizmo일 때만 그림)
     m.gizmo_wires.start()
+    # 표시 설정 창이 열려 있으면 새로 불러온 코드로 다시 엶 (예전 창이 남아 있으면 새 설정 항목이 안 보임)
+    if getattr(builtins, m.display_window.WINDOW_KEY, None):
+        m.display_window.show_window(PROJECT_ROOT)
 
     old = getattr(builtins, WINDOW_KEY, None)
     if old:

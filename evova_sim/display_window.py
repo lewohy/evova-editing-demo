@@ -48,6 +48,7 @@ def show_window(project_root):
 
     settings = display_settings.load(project_root)
     display_settings.set_current(settings)
+    display_settings.apply(omni.usd.get_context().get_stage(), settings)
 
     def update(**changes):
         new = replace(display_settings.current(), **changes)
