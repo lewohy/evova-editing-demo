@@ -23,7 +23,7 @@ from pxr import UsdGeom
 
 PROJECT_ROOT = r"C:\Users\wh\Obsidian\lewohy\Home\IsaacSim\.workspace\evova-editing-demo"
 BUILD_DURATION_S = 6.0
-DRIVE_SPEED_KMH = 40.0
+DRIVE_SPEED_KMH = 60.0
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
 SHOW_COLLIDER_MESH = True

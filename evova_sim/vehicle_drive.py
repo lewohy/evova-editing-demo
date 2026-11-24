@@ -15,10 +15,15 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.physx import get_physx_interface
 from omni.ui import color as cl
 from omni.ui import scene as sc
-from pxr import PhysxSchema
+from pxr import Gf, PhysxSchema
 
-ACCEL_GAIN = 0.1  # 목표 속도와 1km/h 차이당 페달 값
+# 목표 속도 유지용 PI 제어. 비례만 쓰면 목표 아래에서 멈춰서(40km/h 목표에 35km/h) 적분을 더함.
+ACCEL_KP = 0.2  # 목표 속도와 1km/h 차이당 페달 값
+ACCEL_KI = 0.1  # 1km/h 차이가 1초 쌓일 때마다 더하는 페달 값
+BRAKE_GAIN = 0.1
 BRAKE_MARGIN_KMH = 2.0
+# 자동 주행 출발 위치 (도로 시작 쪽). 60km/h까지 올릴 거리를 두기 위함.
+DRIVE_START_POSITION = (-90.0, -1.5, 0.85)
 STEER_SIGN = -1.0  # 조향이 반대로 돌면 1.0으로 바꿈
 LABEL_HEIGHT = 2.5  # 차량 원점 위 높이 (m)
 LABEL_SIZE = 28  # 픽셀
@@ -68,6 +73,7 @@ class CruiseController:
         self.speed_kmh = 0.0
         self.position = None
         self._prev = None
+        self._integral = 0.0
         self._sub = None
         self._listeners = []
 
@@ -86,6 +92,7 @@ class CruiseController:
 
     def reset_motion(self):
         self._prev = None
+        self._integral = 0.0
         self.speed_kmh = 0.0
 
     def _attrs(self):
@@ -116,14 +123,19 @@ class CruiseController:
 
         error = self.target_kmh - self.speed_kmh
         if self.target_kmh <= 0.0:
+            self._integral = 0.0
             accel_attr.Set(0.0)
             brake_attr.Set(1.0)
-        elif error >= 0.0:
-            accel_attr.Set(min(1.0, error * ACCEL_GAIN))
+        elif error > -BRAKE_MARGIN_KMH:
+            pedal = ACCEL_KP * error + ACCEL_KI * self._integral
+            # 페달이 끝까지 밟힌 동안은 적분을 쌓지 않음 (목표에 닿은 뒤 넘치지 않게)
+            if pedal < 1.0 or error < 0.0:
+                self._integral = max(0.0, self._integral + error * dt)
+            accel_attr.Set(max(0.0, min(1.0, pedal)))
             brake_attr.Set(0.0)
         else:
             accel_attr.Set(0.0)
-            brake_attr.Set(min(1.0, -error * ACCEL_GAIN) if -error > BRAKE_MARGIN_KMH else 0.0)
+            brake_attr.Set(min(1.0, -error * BRAKE_GAIN))
 
         steer = self.steer * STEER_SIGN
         if steer_attr:
@@ -214,6 +226,9 @@ def restart_drive(controller, target_kmh):
     """장면을 처음 상태로 되돌린 뒤 같은 조건으로 다시 출발함 (Before/After 비교용)."""
     timeline = omni.timeline.get_timeline_interface()
     timeline.stop()
+    stage = omni.usd.get_context().get_stage()
+    vehicle = stage.GetPrimAtPath(controller.vehicle_path)
+    vehicle.GetAttribute("xformOp:translate").Set(Gf.Vec3f(*DRIVE_START_POSITION))
     controller.reset_motion()
     controller.target_kmh = target_kmh
     controller.steer = 0.0
