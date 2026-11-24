@@ -1,0 +1,203 @@
+"""충돌체가 만들어지는 과정을 뷰포트에 애니메이션으로 보여주고, 끝나면 최종 충돌체를 붙이는 모듈.
+
+시연용이라 계산이 순식간에 끝나도 정해진 시간 동안 과정을 보여줌.
+- convex: 중심에서 가까운 점부터 넣으면서 볼록 껍질을 다시 계산함.
+  껍질이 바깥으로 커지고, 멀리 떨어진 잡티가 마지막에 껍질을 부풀림.
+- alpha, voxel: 완성된 표면을 중심에서 가까운 면부터 차례로 드러냄.
+
+미리보기는 세션 레이어에 그려서 장면 파일에 저장되지 않고, 끝나면 지움.
+앱 업데이트 이벤트로 프레임마다 진행하므로 호출은 바로 돌아오고 애니메이션은 뒤에서 진행됨.
+"""
+
+import builtins
+import time
+
+import numpy as np
+import omni.kit.app
+from pxr import Gf, Sdf, Usd, UsdGeom, Vt
+
+from . import splat_collider
+
+DEFAULT_DURATION_S = 6.0
+DEFAULT_HOLD_S = 1.0
+PREVIEW_MESH_NAME = "ColliderPreview"
+PREVIEW_POINTS_NAME = "ColliderPreviewPoints"
+PREVIEW_MESH_COLOR = (1.0, 0.2, 0.8)
+PREVIEW_POINTS_COLOR = (1.0, 0.85, 0.1)
+PREVIEW_POINT_WIDTH_M = 0.02
+PREVIEW_MAX_POINTS = 20000
+CONVEX_INITIAL_POINTS = 64
+RUNNING_KEY = "_evova_collider_animation"
+
+
+def stop_running():
+    """진행 중인 애니메이션이 있으면 멈추고 미리보기를 지움."""
+    running = getattr(builtins, RUNNING_KEY, None)
+    if running:
+        running.finish(attach=False)
+
+
+class _Animation:
+    def __init__(self, stage, splat_path, splat_points, method, final_mesh, options):
+        self.stage = stage
+        self.splat_path = splat_path
+        self.splat_points = splat_points
+        self.method = method
+        self.final_mesh = final_mesh
+        self.options = options
+        self.start = None
+        self.sub = None
+        self.done = False
+
+        prim = stage.GetPrimAtPath(splat_path)
+        parent = prim.GetPath().GetParentPath()
+        self.mesh_path = parent.AppendChild(PREVIEW_MESH_NAME)
+        self.points_path = parent.AppendChild(PREVIEW_POINTS_NAME)
+        self.local_xform = UsdGeom.Xformable(prim).GetLocalTransformation()
+
+        # 중심에서 가까운 순서. convex는 점 순서, 나머지는 면 순서로 씀.
+        center = np.median(splat_points.points, axis=0)
+        if method == "convex":
+            self.order = np.argsort(np.linalg.norm(splat_points.points - center, axis=1))
+        else:
+            self.face_order = self._face_order(final_mesh, center)
+
+    @staticmethod
+    def _face_order(mesh, center):
+        starts = np.concatenate([[0], np.cumsum(mesh.face_counts)[:-1]])
+        firsts = mesh.face_indices[starts]
+        return np.argsort(np.linalg.norm(mesh.vertices[firsts] - center, axis=1))
+
+    def _session(self):
+        return Usd.EditContext(self.stage, self.stage.GetSessionLayer())
+
+    def _create_preview(self):
+        with self._session():
+            mesh = UsdGeom.Mesh.Define(self.stage, self.mesh_path)
+            mesh.CreateDisplayColorAttr([Gf.Vec3f(*PREVIEW_MESH_COLOR)])
+            mesh.CreateDoubleSidedAttr(True)
+            UsdGeom.Xformable(mesh).ClearXformOpOrder()
+            UsdGeom.Xformable(mesh).AddTransformOp().Set(self.local_xform)
+
+            points = UsdGeom.Points.Define(self.stage, self.points_path)
+            shown = self.splat_points.points
+            if len(shown) > PREVIEW_MAX_POINTS:
+                pick = np.linspace(0, len(shown) - 1, PREVIEW_MAX_POINTS).astype(np.int64)
+                shown = shown[pick]
+            points.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(shown.astype(np.float32)))
+            width = PREVIEW_POINT_WIDTH_M / self.splat_points.world_scale
+            points.CreateWidthsAttr(Vt.FloatArray.FromNumpy(np.full(len(shown), width, dtype=np.float32)))
+            points.CreateDisplayColorAttr([Gf.Vec3f(*PREVIEW_POINTS_COLOR)])
+            UsdGeom.Xformable(points).ClearXformOpOrder()
+            UsdGeom.Xformable(points).AddTransformOp().Set(self.local_xform)
+
+    def _remove_preview(self):
+        with self._session():
+            for path in (self.mesh_path, self.points_path):
+                if self.stage.GetPrimAtPath(path):
+                    self.stage.RemovePrim(path)
+
+    def _progress_mesh(self, t):
+        points = self.splat_points.points
+        if self.method == "convex":
+            from scipy.spatial import ConvexHull
+
+            count = max(CONVEX_INITIAL_POINTS, int(len(points) * t))
+            subset = points[self.order[:count]]
+            try:
+                hull = ConvexHull(subset)
+            except Exception:  # noqa: BLE001 — 초반에 점이 평면 위에 몰리면 껍질이 안 만들어질 수 있음
+                return None
+            tris = splat_collider._orient_hull(hull.points, hull.simplices, hull.equations)
+            return splat_collider._triangles(*splat_collider._compact(subset, tris))
+
+        mesh = self.final_mesh
+        shown = self.face_order[: max(1, int(len(self.face_order) * t))]
+        starts = np.concatenate([[0], np.cumsum(mesh.face_counts)[:-1]])
+        counts = mesh.face_counts[shown]
+        idx = np.concatenate([np.arange(s, s + c) for s, c in zip(starts[shown], counts, strict=True)])
+        return splat_collider.ColliderMesh(mesh.vertices, counts, mesh.face_indices[idx])
+
+    def begin(self):
+        stop_running()
+        self._create_preview()
+        self.start = time.time()
+        stream = omni.kit.app.get_app().get_update_event_stream()
+        self.sub = stream.create_subscription_to_pop(self._on_update, name="evova collider animation")
+        setattr(builtins, RUNNING_KEY, self)
+
+    def _on_update(self, _event):
+        if self.done:
+            return
+        elapsed = time.time() - self.start
+        duration = self.options["duration_s"]
+        t = min(1.0, elapsed / duration)
+        mesh = self._progress_mesh(t)
+        if mesh is not None:
+            with self._session():
+                splat_collider.set_mesh(self.stage.GetPrimAtPath(self.mesh_path), mesh)
+        if elapsed >= duration + self.options["hold_s"]:
+            self.finish(attach=True)
+
+    def finish(self, attach):
+        if self.done:
+            return
+        self.done = True
+        if self.sub:
+            self.sub.unsubscribe()
+            self.sub = None
+        self._remove_preview()
+        if getattr(builtins, RUNNING_KEY, None) is self:
+            delattr(builtins, RUNNING_KEY)
+        if attach:
+            collider_path, collider_file = splat_collider.attach_collider(
+                self.stage,
+                self.splat_path,
+                self.final_mesh,
+                self.options["collider_name"],
+                self.options["visible"],
+            )
+            print(f"Collider attached ({self.method}, faces {self.final_mesh.faces}): {collider_path}")
+            on_done = self.options.get("on_done")
+            if on_done:
+                on_done(collider_path, collider_file)
+
+
+def animate_splat_collider(
+    stage,
+    splat_path,
+    method=splat_collider.DEFAULT_METHOD,
+    duration_s=DEFAULT_DURATION_S,
+    hold_s=DEFAULT_HOLD_S,
+    voxel_size_m=splat_collider.DEFAULT_VOXEL_SIZE_M,
+    alpha_m=splat_collider.DEFAULT_ALPHA_M,
+    opacity_min=splat_collider.DEFAULT_OPACITY_MIN,
+    collider_name=splat_collider.DEFAULT_COLLIDER_NAME,
+    visible=False,
+    on_done=None,
+):
+    """충돌체 생성 과정을 duration_s 동안 보여주고, hold_s 뒤에 최종 충돌체를 붙임. 바로 돌아옴."""
+    splat_points = splat_collider.collect_splat_points(stage, splat_path, opacity_min)
+    final_mesh = splat_collider.compute_collider_mesh(splat_points, method, voxel_size_m, alpha_m)
+
+    # 이전 충돌체가 있으면 과정이 잘 보이도록 숨김 (끝나면 새로 붙이면서 덮어씀)
+    old = stage.GetPrimAtPath(Sdf.Path(splat_path).GetParentPath().AppendChild(collider_name))
+    if old:
+        UsdGeom.Imageable(old).MakeInvisible()
+
+    animation = _Animation(
+        stage,
+        splat_path,
+        splat_points,
+        method,
+        final_mesh,
+        {
+            "duration_s": duration_s,
+            "hold_s": hold_s,
+            "collider_name": collider_name,
+            "visible": visible,
+            "on_done": on_done,
+        },
+    )
+    animation.begin()
+    return animation
