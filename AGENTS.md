@@ -6,8 +6,17 @@ Demo scenario: drive a vehicle through a 3DGS road scene in Isaac Sim, show brok
 
 - `isaac/`: scripts that run **inside Isaac Sim** (stage setup, vehicle control, capture).
 - `tools/`: scripts that run **outside Isaac Sim** in the uv environment (for example `.ply` to collision mesh conversion).
+- `scenes/`: Isaac Sim scene files (`.usda`).
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
 - `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
+
+## Files and paths
+
+- Use only ASCII letters, digits, `-` and `_` in file and folder names, with no spaces. This applies to the whole path, including parent folders.
+  Isaac Sim, USD and CUDA-based 3DGS tools can fail to open non-ASCII paths on Windows, and their error messages are garbled too.
+- Scene files go in `scenes/` as text `.usda`, so git diffs stay readable and the files can be read without Isaac Sim.
+- Heavy data (3DGS scenes, collision meshes) goes in separate binary files (`.usdz`, `.usdc`) that scene files reference.
+  Keep it out of `.usda` scene files.
 
 ## Two Python runtimes
 
