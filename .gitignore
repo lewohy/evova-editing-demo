@@ -11,3 +11,6 @@ wheels/
 
 # Isaac Sim reference copy (skills are vendored into .claude/skills)
 .isaac-ref/
+
+# Large 3DGS inputs and generated assets
+data/
