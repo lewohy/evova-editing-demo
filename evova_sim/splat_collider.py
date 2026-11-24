@@ -15,7 +15,7 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 METHODS = ("voxel", "alpha", "convex")
 DEFAULT_METHOD = "alpha"
@@ -25,6 +25,14 @@ DEFAULT_OPACITY_MIN = 0.5
 DEFAULT_COLLIDER_NAME = "Collider"
 COLLIDER_FILE_SUFFIX = "_collider"
 COLLIDER_DIGEST_LENGTH = 8
+
+# 충돌체 표시용 반투명 재질 (안쪽의 3DGS가 비쳐 보이게 함)
+COLLIDER_MATERIAL_PATH = "/World/Looks/EvovaCollider"
+COLLIDER_MDL = "OmniPBR.mdl"
+COLLIDER_MDL_MATERIAL = "OmniPBR"
+COLLIDER_COLOR = (1.0, 0.2, 0.8)
+COLLIDER_EMISSIVE_INTENSITY = 300.0
+COLLIDER_OPACITY = 0.25
 COLLIDER_ROOT_PRIM = "Collider"
 
 # 6방향 이웃 (축, 부호)
@@ -257,6 +265,44 @@ def _write_collider_file(path, mesh):
     layer.Export(path)
 
 
+def ensure_collider_material(stage):
+    """충돌체용 반투명 재질을 만들고 돌려줌. 이미 있으면 값만 다시 맞춤.
+
+    Isaac Sim RTX는 UsdPreviewSurface의 opacity를 무시해서 OmniPBR(MDL)의 enable_opacity를 씀.
+    """
+    material = UsdShade.Material.Define(stage, COLLIDER_MATERIAL_PATH)
+    shader_path = f"{COLLIDER_MATERIAL_PATH}/Shader"
+    existing = UsdShade.Shader(stage.GetPrimAtPath(shader_path))
+    if existing and existing.GetIdAttr().Get():
+        # 예전 UsdPreviewSurface 셰이더가 남아 있으면 지우고 다시 만듦
+        stage.RemovePrim(shader_path)
+    shader = UsdShade.Shader.Define(stage, shader_path)
+    shader.SetSourceAsset(COLLIDER_MDL, "mdl")
+    shader.SetSourceAssetSubIdentifier(COLLIDER_MDL_MATERIAL, "mdl")
+    inputs = {
+        "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*COLLIDER_COLOR)),
+        "enable_opacity": (Sdf.ValueTypeNames.Bool, True),
+        "opacity_constant": (Sdf.ValueTypeNames.Float, COLLIDER_OPACITY),
+        "enable_emission": (Sdf.ValueTypeNames.Bool, True),
+        "emissive_color": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*COLLIDER_COLOR)),
+        "emissive_intensity": (Sdf.ValueTypeNames.Float, COLLIDER_EMISSIVE_INTENSITY),
+    }
+    for name, (type_name, value) in inputs.items():
+        shader.CreateInput(name, type_name).Set(value)
+    out = shader.ConnectableAPI()
+    material.CreateSurfaceOutput("mdl").ConnectToSource(out, "out")
+    material.CreateDisplacementOutput("mdl").ConnectToSource(out, "out")
+    material.CreateVolumeOutput("mdl").ConnectToSource(out, "out")
+    return material
+
+
+def bind_collider_material(stage, prim):
+    material = ensure_collider_material(stage)
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
+    # 껍질 안쪽 면도 보이게 함
+    UsdGeom.Mesh(prim).CreateDoubleSidedAttr().Set(True)
+
+
 def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME, visible=False):
     """계산한 메시를 파일로 쓰고, splat과 같은 부모 아래에 참조로 붙임. 붙인 prim 경로와 파일 경로를 돌려줌."""
     prim = stage.GetPrimAtPath(splat_path)
@@ -268,6 +314,7 @@ def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME
 
     collider_path = prim.GetPath().GetParentPath().AppendChild(collider_name)
     collider = stage.DefinePrim(collider_path)
+    collider.SetActive(True)
     root_dir = os.path.dirname(stage.GetRootLayer().realPath)
     refs = collider.GetReferences()
     refs.ClearReferences()
@@ -277,6 +324,7 @@ def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME
     xformable = UsdGeom.Xformable(collider)
     xformable.ClearXformOpOrder()
     xformable.AddTransformOp().Set(UsdGeom.Xformable(prim).GetLocalTransformation())
+    bind_collider_material(stage, collider)
 
     imageable = UsdGeom.Imageable(collider)
     if visible:

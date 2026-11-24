@@ -72,10 +72,12 @@ class _Animation:
         return Usd.EditContext(self.stage, self.stage.GetSessionLayer())
 
     def _create_preview(self):
+        # 재질은 최종 충돌체와 같이 쓰므로 장면 레이어에 만들고, 미리보기 prim과 바인딩만 세션 레이어에 둠
+        splat_collider.ensure_collider_material(self.stage)
         with self._session():
             mesh = UsdGeom.Mesh.Define(self.stage, self.mesh_path)
             mesh.CreateDisplayColorAttr([Gf.Vec3f(*PREVIEW_MESH_COLOR)])
-            mesh.CreateDoubleSidedAttr(True)
+            splat_collider.bind_collider_material(self.stage, mesh.GetPrim())
             UsdGeom.Xformable(mesh).ClearXformOpOrder()
             UsdGeom.Xformable(mesh).AddTransformOp().Set(self.local_xform)
 
@@ -149,6 +151,13 @@ class _Animation:
         self._remove_preview()
         if getattr(builtins, RUNNING_KEY, None) is self:
             delattr(builtins, RUNNING_KEY)
+        if not attach:
+            # 취소되면 비활성화해 둔 이전 충돌체를 되살림
+            old = self.stage.GetPrimAtPath(
+                Sdf.Path(self.splat_path).GetParentPath().AppendChild(self.options["collider_name"])
+            )
+            if old:
+                old.SetActive(True)
         if attach:
             collider_path, collider_file = splat_collider.attach_collider(
                 self.stage,
@@ -181,9 +190,10 @@ def animate_splat_collider(
     final_mesh = splat_collider.compute_collider_mesh(splat_points, method, voxel_size_m, alpha_m)
 
     # 이전 충돌체가 있으면 과정이 잘 보이도록 숨김 (끝나면 새로 붙이면서 덮어씀)
+    # 이전 충돌체는 숨기기만 하면 물리 디버그 표시에 계속 그려지므로, 과정 동안 비활성화함 (끝나면 다시 붙이면서 활성화)
     old = stage.GetPrimAtPath(Sdf.Path(splat_path).GetParentPath().AppendChild(collider_name))
     if old:
-        UsdGeom.Imageable(old).MakeInvisible()
+        old.SetActive(False)
 
     animation = _Animation(
         stage,

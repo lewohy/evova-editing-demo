@@ -22,8 +22,8 @@ COLLIDER_NAME = "Collider"
 BUILD_DURATION_S = 6.0
 DRIVE_SPEED_KMH = 40.0
 METHODS = ("convex", "alpha", "voxel")
-# 충돌체 메시는 불투명해서 3DGS를 가리므로 숨기고, 모양은 물리 디버그 표시(Show By Type > Physics > Colliders)로 봄
-SHOW_COLLIDER_MESH = False
+# 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
+SHOW_COLLIDER_MESH = True
 
 WINDOW_KEY = "_evova_demo_window"
 
