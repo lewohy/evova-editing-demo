@@ -1,0 +1,65 @@
+# EVOVA Editing Demo — Agent Guide
+
+Demo scenario: drive a vehicle through a 3DGS road scene in Isaac Sim, show broken collision from the raw `.ply`, clean the `.ply` in EVOVA, and show correct collision after re-import.
+
+## Layout
+
+- `isaac/`: scripts that run **inside Isaac Sim** (stage setup, vehicle control, capture).
+- `tools/`: scripts that run **outside Isaac Sim** in the uv environment (for example `.ply` to collision mesh conversion).
+- `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
+- `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
+
+## Two Python runtimes
+
+- `isaac/` code runs on Isaac Sim's bundled Python 3.12. `omni.*` and `pxr` come from Isaac Sim, not from uv.
+- `tools/` code runs on the uv environment (`uv run ...`). Add its dependencies with `uv add`.
+- Never install packages into Isaac Sim's bundled Python.
+- Keep `.python-version` and `requires-python` on the same minor version as Isaac Sim's Python.
+
+## Isaac Sim
+
+- Version 6.2.0, installed at `D:\isaac-sim-standalone-6.2.0-windows-x86_64` (Windows).
+- `.vscode/settings.json` lists Isaac Sim module paths under `python.analysis.extraPaths` with that absolute prefix. Update the prefix when Isaac Sim moves or is upgraded.
+- The work PC has 8 GB VRAM, below the 10 GB minimum. Keep scenes small; final recording should use a bigger GPU.
+
+### Running code in the live app
+
+- The VS Code extension and the code-editor server listen on port 8226 of the Windows host.
+- From the user's machine use `127.0.0.1:8226`. From the agent sandbox use `host.docker.internal:8226`, for example:
+  `printf '<code>' | socat - TCP:host.docker.internal:8226,shut-down`
+- The response is JSON with `status` and `output`.
+- Say what a scene-changing call will do before sending it. Read-only checks need no notice.
+
+## Writing `isaac/` scripts
+
+- Put the work in a `main()` function and call it at the end. The code server shares globals between runs, so top-level names leak into later runs.
+- Anything that must outlive a run (windows, physics subscriptions, viewport overlays) is stored on `builtins` and cleaned up at the start of the next run.
+- Prefer idempotent scene scripts: set fixed values instead of multiplying current ones, and reuse prim paths so a re-run does not duplicate prims.
+- Write printed output and UI labels in English. Isaac Sim's console and Script Editor break or truncate Korean text. Comments may be Korean.
+- Vehicles are PhysX Vehicles (Vehicle Wizard). Control them through `PhysxVehicleControllerAPI` (accelerator, brake, steer), not joint drives.
+- Fixed names, paths and tuning values are module-level constants at the top of the script.
+
+## Checks
+
+- Lint: `uv run ruff check`
+- Format: `uv run ruff format --check` (apply with `uv run ruff format`)
+- Ruff skips the vendored `.claude/skills/` and `.isaac-ref/`.
+
+## Commits
+
+- The title is a type prefix and a short Korean summary ending in a noun form (`…추가`, `…수정`, `…구현`).
+- Use one of these types (Conventional Commits):
+  - `feat`: a new script, tool or behavior visible in the demo (for example a new control window or capture step).
+  - `fix`: a bug fix.
+  - `refactor`: a code change that keeps behavior the same.
+  - `perf`: a performance improvement.
+  - `style`: formatting or import order only, with no code change.
+  - `test`: adding or changing tests.
+  - `docs`: documentation only, including AGENTS.md and README.md.
+  - `build`: dependencies and the Python environment: `pyproject.toml`, `uv.lock`, `.python-version`.
+  - `ci`: CI workflow setup.
+  - `chore`: other upkeep that touches neither scripts nor the build, such as editor settings, `.gitignore` or vendored skills.
+  - `revert`: reverting an earlier commit.
+- Fit every change into one of these types as far as possible. Use another prefix only when none of them really fits.
+- The body is a `-` list of the details, separated from the title by a blank line. Without it, git reads the whole message as the title.
+- Split changes into units. Each commit must pass `ruff check` and `ruff format --check` on its own, and the scripts in it must run without needing a later commit.
