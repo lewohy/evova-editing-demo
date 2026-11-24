@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Isaac Sim reference copy (skills are vendored into .claude/skills)
+.isaac-ref/
