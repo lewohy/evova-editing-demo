@@ -15,6 +15,7 @@ import shutil
 import sys
 import time
 
+import carb.input
 import omni.kit.app
 import omni.timeline
 import omni.ui as ui
@@ -34,6 +35,8 @@ LOADING_BLOCK_PERCENT = 25
 LOADING_TRACK_COLOR = 0xFF303030
 LOADING_BLOCK_COLOR = 0xFF20A0E0
 
+RIGHT_MOUSE_BUTTON = 1
+
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
 PROGRESS_KEY = "_evova_demo_progress"
@@ -46,21 +49,31 @@ def load_modules():
     sys.dont_write_bytecode = True
     shutil.rmtree(os.path.join(PROJECT_ROOT, "evova_sim", "__pycache__"), ignore_errors=True)
     importlib.invalidate_caches()
+    import evova_sim.camera_director as camera_director
+    import evova_sim.camera_scenarios as camera_scenarios
     import evova_sim.collider_animation as collider_animation
     import evova_sim.splat_collider as splat_collider
     import evova_sim.splat_target as splat_target
     import evova_sim.vehicle_drive as vehicle_drive
 
     # 다른 모듈이 쓰는 모듈을 먼저 다시 불러옴
-    for module in (splat_collider, collider_animation, splat_target, vehicle_drive):
+    for module in (
+        splat_collider,
+        collider_animation,
+        splat_target,
+        vehicle_drive,
+        camera_director,
+        camera_scenarios,
+    ):
         importlib.reload(module)
-    return collider_animation, splat_target, vehicle_drive
+    return collider_animation, splat_target, vehicle_drive, camera_director, camera_scenarios
 
 
 def main():
-    collider_animation, splat_target, vehicle_drive = load_modules()
+    collider_animation, splat_target, vehicle_drive, camera_director, camera_scenarios = load_modules()
     stage = omni.usd.get_context().get_stage()
     splat_target.ensure_slot(stage)
+    director = camera_director.get_director(PROJECT_ROOT)
 
     old = getattr(builtins, WINDOW_KEY, None)
     if old:
@@ -165,6 +178,7 @@ def main():
         prepare(variant, then=show)
 
     def on_reset_all():
+        director.stop()
         vehicle_drive.stop_drive(controller)
         splat_target.show(current_stage(), None)
         status("splat", "3DGS: none")
@@ -240,7 +254,31 @@ def main():
         vehicle_drive.restart_drive(controller, speed_model.as_float)
 
     def on_stop():
+        director.stop()
         vehicle_drive.stop_drive(controller)
+
+    # --- 카메라 연출 버튼 ---
+
+    director.on_status = lambda text: status("camera", text)
+
+    def camera_button(text, key, action, **kwargs):
+        """왼쪽 클릭은 기능만, Shift + 우클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 지금 시점을 저장함."""
+
+        def on_mouse(_x, _y, button, modifier):
+            if button != RIGHT_MOUSE_BUTTON:
+                return
+            if modifier & carb.input.KEYBOARD_MODIFIER_FLAG_CONTROL:
+                frame = camera_scenarios.SHOT_FRAMES.get(key, "slot")
+                director.save_shot(key, frame)
+                status("camera", f"Camera: saved '{key}' ({frame})")
+            elif modifier & carb.input.KEYBOARD_MODIFIER_FLAG_SHIFT:
+                action()
+                director.play(camera_scenarios.SCENARIOS[key])
+                status("camera", f"Camera: playing '{key}'")
+
+        button = ui.Button(text, clicked_fn=action, **kwargs)
+        button.set_mouse_pressed_fn(on_mouse)
+        return button
 
     def on_step(c):
         x = c.position[0] if c.position is not None else 0.0
@@ -248,10 +286,10 @@ def main():
 
     controller.add_listener(on_step)
 
-    window = ui.Window("EVOVA Demo", width=480, height=360)
+    window = ui.Window("EVOVA Demo", width=480, height=390)
     with window.frame:
         with ui.VStack(spacing=8, height=0):
-            ui.Button("Reset", height=28, clicked_fn=on_reset_all)
+            camera_button("Reset", "reset", on_reset_all, height=28)
             ui.Separator()
             for variant in splat_target.VARIANTS:
                 with ui.HStack(height=26, spacing=6):
@@ -262,7 +300,7 @@ def main():
                     combos[variant] = (combo, items)
                     # 다른 파일을 고르면 바로 땅 아래에 미리 불러 둠
                     combo.model.add_item_changed_fn(lambda _m, _i, v=variant: prepare(v))
-                    ui.Button("Load", width=60, clicked_fn=lambda v=variant: on_load(v))
+                    camera_button("Load", f"load_{variant}", lambda v=variant: on_load(v), width=60)
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
                 ui.Button("Refresh list", clicked_fn=on_refresh)
@@ -285,20 +323,21 @@ def main():
                     ui.RadioButton(text=method.capitalize(), radio_collection=method_collection)
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
-                ui.Button("Build", clicked_fn=on_build)
-                ui.Button("Show / Hide", clicked_fn=on_toggle_collider)
+                camera_button("Build", "build", on_build)
+                camera_button("Show / Hide", "toggle", on_toggle_collider)
             ui.Separator()
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Drive", width=70)
                 speed_model = ui.FloatField(width=60).model
                 speed_model.set_value(DRIVE_SPEED_KMH)
                 ui.Label("km/h", width=40)
-                ui.Button("Start", clicked_fn=on_start)
+                camera_button("Start", "start", on_start)
                 ui.Button("Stop", clicked_fn=on_stop)
             ui.Separator()
             labels["splat"] = ui.Label("")
             labels["collider"] = ui.Label("Collider: (current scene)")
             labels["drive"] = ui.Label("Drive: stopped")
+            labels["camera"] = ui.Label("Camera: Shift+Right-click = play, Ctrl+Right-click = save view")
 
     stream = omni.kit.app.get_app().get_update_event_stream()
     setattr(builtins, PROGRESS_KEY, stream.create_subscription_to_pop(update_progress, name="evova demo progress"))
