@@ -1,0 +1,227 @@
+"""PhysX Vehicle을 목표 속도(km/h)로 몰아주는 컨트롤러와 차 위 속도 표시.
+
+컨트롤러는 앱 전체에 하나만 두고 builtins에 보관함. replace_controller로 새로 만들면 이전 것은 정리됨.
+장면을 다시 열어도 동작하도록 페달 속성은 물리 스텝마다 차량 경로로 다시 찾음.
+"""
+
+import builtins
+import math
+
+import omni.kit.app
+import omni.timeline
+import omni.ui as ui
+import omni.usd
+from omni.kit.viewport.utility import get_active_viewport_window
+from omni.physx import get_physx_interface
+from omni.ui import color as cl
+from omni.ui import scene as sc
+from pxr import PhysxSchema
+
+ACCEL_GAIN = 0.1  # 목표 속도와 1km/h 차이당 페달 값
+BRAKE_MARGIN_KMH = 2.0
+STEER_SIGN = -1.0  # 조향이 반대로 돌면 1.0으로 바꿈
+LABEL_HEIGHT = 2.5  # 차량 원점 위 높이 (m)
+LABEL_SIZE = 28  # 픽셀
+LABEL_COLOR = "#FFE000"
+
+CONTROLLER_KEY = "_evova_cruise_controller"
+OVERLAY_KEY = "_evova_speed_overlay"
+# 예전 vehicle_control.py가 남긴 객체 (정리용)
+LEGACY_KEYS = ("_vehicle_control_window", "_vehicle_control_sub", "_vehicle_speed_overlay")
+
+
+def find_vehicle_path(stage):
+    for prim in stage.Traverse():
+        if prim.HasAPI(PhysxSchema.PhysxVehicleControllerAPI):
+            return str(prim.GetPath())
+    raise RuntimeError("No PhysX vehicle found. Create one with Create > Physics > Vehicle")
+
+
+def _controller_attrs(vehicle):
+    controller = PhysxSchema.PhysxVehicleControllerAPI(vehicle)
+
+    # PhysX 버전에 따라 속성 이름이 달라서 있는 쪽을 씀
+    def get_attr(*names):
+        for name in names:
+            getter = getattr(controller, f"Get{name}Attr", None)
+            if getter:
+                attr = getter()
+                if attr and attr.IsValid():
+                    return attr
+        return None
+
+    accel = get_attr("Accelerator")
+    brake = get_attr("Brake0", "Brake")
+    steer = get_attr("Steer")
+    if accel is None or brake is None:
+        return None
+    return accel, brake, steer, get_attr("SteerLeft"), get_attr("SteerRight")
+
+
+class CruiseController:
+    """물리 스텝마다 현재 속도를 재서 가속 페달과 브레이크로 목표 속도를 맞춤."""
+
+    def __init__(self, vehicle_path):
+        self.vehicle_path = vehicle_path
+        self.target_kmh = 0.0
+        self.steer = 0.0
+        self.speed_kmh = 0.0
+        self.position = None
+        self._prev = None
+        self._sub = None
+        self._listeners = []
+
+    def start(self):
+        self._sub = get_physx_interface().subscribe_physics_step_events(self._on_step)
+
+    def shutdown(self):
+        if self._sub:
+            self._sub.unsubscribe()
+            self._sub = None
+        self._listeners.clear()
+
+    def add_listener(self, fn):
+        """물리 스텝마다 fn(controller)를 부름 (UI 갱신용)."""
+        self._listeners.append(fn)
+
+    def reset_motion(self):
+        self._prev = None
+        self.speed_kmh = 0.0
+
+    def _attrs(self):
+        # 장면을 다시 열면 이전 prim과 속성 핸들이 만료되므로, 매번 현재 장면에서 다시 찾음
+        stage = omni.usd.get_context().get_stage()
+        vehicle = stage.GetPrimAtPath(self.vehicle_path) if stage else None
+        if not vehicle or not vehicle.IsValid():
+            return None
+        return _controller_attrs(vehicle)
+
+    def _on_step(self, dt):
+        if dt <= 0:
+            return
+        attrs = self._attrs()
+        if attrs is None:
+            self._prev = None
+            return
+        accel_attr, brake_attr, steer_attr, steer_left_attr, steer_right_attr = attrs
+        result = get_physx_interface().get_rigidbody_transformation(self.vehicle_path)
+        if not result or not result.get("ret_val"):
+            return
+        pos = result["position"]
+        prev, self._prev = self._prev, pos
+        self.position = pos
+        if prev is None:
+            return
+        self.speed_kmh = math.dist(pos, prev) / dt * 3.6
+
+        error = self.target_kmh - self.speed_kmh
+        if self.target_kmh <= 0.0:
+            accel_attr.Set(0.0)
+            brake_attr.Set(1.0)
+        elif error >= 0.0:
+            accel_attr.Set(min(1.0, error * ACCEL_GAIN))
+            brake_attr.Set(0.0)
+        else:
+            accel_attr.Set(0.0)
+            brake_attr.Set(min(1.0, -error * ACCEL_GAIN) if -error > BRAKE_MARGIN_KMH else 0.0)
+
+        steer = self.steer * STEER_SIGN
+        if steer_attr:
+            steer_attr.Set(steer)
+        elif steer_left_attr and steer_right_attr:
+            steer_left_attr.Set(max(steer, 0.0))
+            steer_right_attr.Set(max(-steer, 0.0))
+
+        for fn in list(self._listeners):
+            fn(self)
+
+
+def _cleanup_legacy():
+    window = getattr(builtins, "_vehicle_control_window", None)
+    if window:
+        window.destroy()
+    sub = getattr(builtins, "_vehicle_control_sub", None)
+    if sub:
+        sub.unsubscribe()
+    overlay = getattr(builtins, "_vehicle_speed_overlay", None)
+    if overlay:
+        viewport_window, scene_view = overlay
+        viewport_window.viewport_api.remove_scene_view(scene_view)
+        scene_view.scene.clear()
+    for key in LEGACY_KEYS:
+        if hasattr(builtins, key):
+            delattr(builtins, key)
+
+
+def replace_controller(stage):
+    """이전 컨트롤러와 속도 표시를 정리하고 새 컨트롤러를 만들어 돌림."""
+    _cleanup_legacy()
+    old = getattr(builtins, CONTROLLER_KEY, None)
+    if old:
+        old.shutdown()
+    remove_speed_overlay()
+    controller = CruiseController(find_vehicle_path(stage))
+    controller.start()
+    setattr(builtins, CONTROLLER_KEY, controller)
+    return controller
+
+
+def remove_speed_overlay():
+    overlay = getattr(builtins, OVERLAY_KEY, None)
+    if overlay:
+        viewport_window, scene_view = overlay
+        viewport_window.viewport_api.remove_scene_view(scene_view)
+        scene_view.scene.clear()
+        delattr(builtins, OVERLAY_KEY)
+
+
+def attach_speed_overlay(controller):
+    """차 위에 현재 속도 라벨을 띄움. 카메라를 항상 바라보고 화면상 크기가 일정함."""
+    remove_speed_overlay()
+    viewport_window = get_active_viewport_window()
+    with viewport_window.get_frame("evova_speed_overlay"):
+        scene_view = sc.SceneView()
+        with scene_view.scene:
+            label_xform = sc.Transform()
+            with label_xform:
+                with sc.Transform(look_at=sc.Transform.LookAt.CAMERA, scale_to=sc.Space.SCREEN):
+                    text = sc.Label("0 km/h", alignment=ui.Alignment.CENTER, color=cl(LABEL_COLOR), size=LABEL_SIZE)
+    viewport_window.viewport_api.add_scene_view(scene_view)
+    setattr(builtins, OVERLAY_KEY, (viewport_window, scene_view))
+
+    def update(c):
+        if c.position is None:
+            return
+        text.text = f"{c.speed_kmh:.0f} km/h"
+        p = c.position
+        label_xform.transform = sc.Matrix44.get_translation_matrix(p[0], p[1], p[2] + LABEL_HEIGHT)
+
+    controller.add_listener(update)
+
+
+def on_next_update(fn):
+    """다음 앱 업데이트에서 fn을 한 번 부름 (타임라인 정지 직후 재생처럼 프레임을 넘겨야 하는 작업용)."""
+    holder = {}
+
+    def run(_event):
+        holder["sub"].unsubscribe()
+        fn()
+
+    holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(run)
+
+
+def restart_drive(controller, target_kmh):
+    """장면을 처음 상태로 되돌린 뒤 같은 조건으로 다시 출발함 (Before/After 비교용)."""
+    timeline = omni.timeline.get_timeline_interface()
+    timeline.stop()
+    controller.reset_motion()
+    controller.target_kmh = target_kmh
+    controller.steer = 0.0
+    on_next_update(timeline.play)
+
+
+def stop_drive(controller):
+    controller.target_kmh = 0.0
+    controller.steer = 0.0
+    omni.timeline.get_timeline_interface().stop()
+    controller.reset_motion()
