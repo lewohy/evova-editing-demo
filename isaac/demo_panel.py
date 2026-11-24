@@ -116,6 +116,7 @@ def main():
     # 예전 버전 패널이 남긴 상태에는 없는 항목이 있을 수 있어서 채워 둠
     state.setdefault("alignment", {})
     state.setdefault("warm_until", {})
+    state.setdefault("selected", {})
     setattr(builtins, STATE_KEY, state)
 
     labels = {}
@@ -153,10 +154,13 @@ def main():
         return splat_target.list_plys(PROJECT_ROOT, variant) or [NO_FILES]
 
     def selected(variant):
-        combo, items = combos[variant]
-        index = combo.model.get_item_value_model().as_int
-        name = items[index] if 0 <= index < len(items) else NO_FILES
-        return None if name == NO_FILES else name
+        """고른 ply 이름. 드롭다운은 화면에 그려질 때 만들어지므로 선택은 state에 따로 기억함."""
+        files = splat_target.list_plys(PROJECT_ROOT, variant)
+        name = state["selected"].get(variant) or splat_target.loaded_name(current_stage(), variant)
+        if name not in files:
+            name = files[0] if files else None
+        state["selected"][variant] = name
+        return name
 
     def splat_label():
         shown = splat_target.shown_variant(current_stage())
@@ -224,16 +228,28 @@ def main():
         status("splat", splat_label())
         status("collider", "Collider: none (press Build)")
 
+    combo_frames = {}
+
+    def build_combo(variant):
+        """ply 목록 드롭다운. 지금 불러와 있는 파일을 선택한 상태로 만듦."""
+        items = combo_items(variant)
+        current = selected(variant)
+        combo = ui.ComboBox(items.index(current) if current in items else 0, *items)
+        combos[variant] = (combo, items)
+
+        # 다른 파일을 고르면 기억해 두고 바로 땅 아래에 미리 불러 둠
+        def changed(model, _item):
+            index = model.get_item_value_model().as_int
+            if 0 <= index < len(items) and items[index] != NO_FILES:
+                state["selected"][variant] = items[index]
+                prepare(variant)
+
+        combo.model.add_item_changed_fn(changed)
+
     def on_refresh():
+        # 드롭다운 항목을 지우고 다시 넣으면 레이아웃이 어긋나서, 드롭다운을 통째로 다시 만듦
         for variant in splat_target.VARIANTS:
-            combo, _ = combos[variant]
-            model = combo.model
-            for item in model.get_item_children():
-                model.remove_item(item)
-            items = combo_items(variant)
-            for name in items:
-                model.append_child_item(None, ui.SimpleStringModel(name))
-            combos[variant] = (combo, items)
+            combo_frames[variant].rebuild()
         for variant in splat_target.VARIANTS:
             prepare(variant)
 
@@ -322,11 +338,9 @@ def main():
                 with ui.HStack(height=26, spacing=6):
                     ui.Label("3DGS" if variant == "raw" else "", width=70)
                     ui.Label(variant.capitalize(), width=50)
-                    items = combo_items(variant)
-                    combo = ui.ComboBox(0, *items)
-                    combos[variant] = (combo, items)
-                    # 다른 파일을 고르면 바로 땅 아래에 미리 불러 둠
-                    combo.model.add_item_changed_fn(lambda _m, _i, v=variant: prepare(v))
+                    frame = ui.Frame(height=26)
+                    frame.set_build_fn(lambda v=variant: build_combo(v))
+                    combo_frames[variant] = frame
                     camera_button("Load", f"load_{variant}", lambda v=variant: on_load(v), width=60)
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
