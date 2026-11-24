@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (33.00178700829912, -13.253651289887186, 8.768221138536271)
-                double3 target = (38.09743905240806, -3.693406531170904, 4.827910186491222)
+                double3 position = (44.829525040330445, -13.214644282868132, 3.122146815169361)
+                double3 target = (53.79261803754663, -1.778305408690656, 3.236676628889204)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -776,10 +776,10 @@ def Xform "World"
             }
 
             def "Collider" (
-                prepend references = @../data/raw/Audi_S8_2014-brush_splat_collider.usdc@
+                prepend references = @../data/raw/Audi_S8_2014-brush_splat_collider_e3c18656.usdc@
             )
             {
-                token visibility = "invisible"
+                token visibility = "inherited"
                 matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
                 uniform token[] xformOpOrder = ["xformOp:transform"]
             }
@@ -912,10 +912,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (-7.105427357601002e-15, 0, -11.527792503337313)
-    float3 xformOp:rotateXYZ = (70.01283, -1.5902774e-14, -28.05781)
+    custom uniform vector3d omni:kit:centerOfInterest = (-1.4210854715202e-14, -3.5527136788005e-15, -14.530657245974783)
+    float3 xformOp:rotateXYZ = (90.45161, -3.180555e-14, -38.087147)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (33.00178700829912, -13.253651289887186, 8.768221138536271)
+    double3 xformOp:translate = (44.829525040330445, -13.214644282868132, 3.122146815169361)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
