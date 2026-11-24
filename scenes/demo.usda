@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (90.36583898475322, 5.954021461339914, 1.7990889269744061)
-                double3 target = (122.64142760598514, -16.44673568244036, 0.9140452510458319)
+                double3 position = (33.00178700829912, -13.253651289887186, 8.768221138536271)
+                double3 target = (38.09743905240806, -3.693406531170904, 4.827910186491222)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -753,6 +753,38 @@ def Xform "World"
             }
         }
     }
+
+    def Xform "Target"
+    {
+        float3 xformOp:rotateXYZ = (0, 0, 180)
+        float3 xformOp:scale = (2.3, 2.3, 2.3)
+        double3 xformOp:translate = (60, -1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+        def Xform "Visual"
+        {
+            float xformOp:rotateX = -90
+            float xformOp:rotateZ = -60.8
+            double3 xformOp:translate:center = (1.453, -0.58, 1.042)
+            uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+            def "Splat" (
+                prepend references = @../data/raw/Audi_S8_2014-brush_splat.usdc@
+            )
+            {
+                token visibility = "inherited"
+            }
+
+            def "Collider" (
+                prepend references = @../data/raw/Audi_S8_2014-brush_splat_collider.usdc@
+            )
+            {
+                token visibility = "invisible"
+                matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+    }
 }
 
 def Xform "Environment"
@@ -880,10 +912,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -39.297466124038046)
-    float3 xformOp:rotateXYZ = (88.709496, 6.3611094e-15, -124.76244)
+    custom uniform vector3d omni:kit:centerOfInterest = (-7.105427357601002e-15, 0, -11.527792503337313)
+    float3 xformOp:rotateXYZ = (70.01283, -1.5902774e-14, -28.05781)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (90.36583898475322, 5.954021461339914, 1.7990889269744061)
+    double3 xformOp:translate = (33.00178700829912, -13.253651289887186, 8.768221138536271)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 

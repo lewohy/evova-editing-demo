@@ -87,11 +87,23 @@ def create_speed_overlay():
     return viewport_window, scene_view, label_xform, speed_text
 
 
+def current_controller_attrs(vehicle_path):
+    # 장면을 다시 열면 이전 prim과 속성 핸들이 만료되므로, 매번 현재 장면에서 다시 찾음
+    stage = omni.usd.get_context().get_stage()
+    vehicle = stage.GetPrimAtPath(vehicle_path) if stage else None
+    if not vehicle or not vehicle.IsValid():
+        return None
+    try:
+        return controller_attrs(vehicle)
+    except RuntimeError:
+        return None
+
+
 def main():
     stage = omni.usd.get_context().get_stage()
     vehicle = find_vehicle(stage)
     vehicle_path = str(vehicle.GetPath())
-    accel_attr, brake_attr, steer_attr, steer_left_attr, steer_right_attr = controller_attrs(vehicle)
+    controller_attrs(vehicle)
 
     cleanup_previous()
     viewport_window, scene_view, label_xform, speed_text = create_speed_overlay()
@@ -115,7 +127,8 @@ def main():
                 ui.Button("Stop", clicked_fn=stop)
                 ui.Button("Straight", clicked_fn=straight)
 
-    def set_steer(value):
+    def set_steer(attrs, value):
+        _, _, steer_attr, steer_left_attr, steer_right_attr = attrs
         value *= STEER_SIGN
         if steer_attr:
             steer_attr.Set(value)
@@ -128,6 +141,11 @@ def main():
     def on_physics_step(dt):
         if dt <= 0:
             return
+        attrs = current_controller_attrs(vehicle_path)
+        if attrs is None:
+            prev_pos[0] = None
+            return
+        accel_attr, brake_attr = attrs[0], attrs[1]
         result = get_physx_interface().get_rigidbody_transformation(vehicle_path)
         if not result or not result.get("ret_val"):
             return
@@ -150,7 +168,7 @@ def main():
             accel_attr.Set(0.0)
             brake_attr.Set(min(1.0, -error * ACCEL_GAIN) if -error > BRAKE_MARGIN_KMH else 0.0)
 
-        set_steer(steer_slider.model.as_float)
+        set_steer(attrs, steer_slider.model.as_float)
         status_label.text = f"Target {target:5.1f} km/h | Actual {speed_kmh:5.1f} km/h"
         speed_text.text = f"{speed_kmh:.0f} km/h"
         label_xform.transform = sc.Matrix44.get_translation_matrix(pos[0], pos[1], pos[2] + LABEL_HEIGHT)
