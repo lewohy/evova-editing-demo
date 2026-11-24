@@ -9,6 +9,7 @@ evova_sim 모듈을 매번 새로 불러와서, 모듈을 고친 내용이 바�
 
 import builtins
 import importlib
+import math
 import os
 import shutil
 import sys
@@ -27,6 +28,11 @@ METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
 SHOW_COLLIDER_MESH = True
 NO_FILES = "(no .ply)"
+# 무한 로딩 막대 (색은 ABGR)
+LOADING_PERIOD_S = 1.6
+LOADING_BLOCK_PERCENT = 25
+LOADING_TRACK_COLOR = 0xFF303030
+LOADING_BLOCK_COLOR = 0xFF20A0E0
 
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
@@ -74,7 +80,7 @@ def main():
 
     labels = {}
     combos = {}
-    progress = {"model": None, "label": None, "frame": None}
+    progress = {"spacer": None, "label": None, "frame": None}
 
     def status(key, text):
         labels[key].text = text
@@ -91,11 +97,12 @@ def main():
         if not waiting:
             frame.visible = False
             return
-        variant, until = max(waiting.items(), key=lambda item: item[1])
-        frac = 1.0 - (until - now) / splat_target.RENDER_WARMUP_S
+        # 렌더러가 다 그렸는지 알 수 없어서 진행률 대신 좌우로 오가는 막대만 보여줌 (끝나는 시점은 실측 시간 기준)
+        variant = max(waiting.items(), key=lambda item: item[1])[0]
+        phase = 0.5 - 0.5 * math.cos(2 * math.pi * now / LOADING_PERIOD_S)
         frame.visible = True
-        progress["model"].set_value(max(0.0, min(1.0, frac)))
-        progress["label"].text = f"Loading {variant} 3DGS into renderer... {until - now:3.1f}s"
+        progress["spacer"].width = ui.Percent((100 - LOADING_BLOCK_PERCENT) * phase)
+        progress["label"].text = f"Loading {variant} 3DGS into renderer..."
 
     def start_warmup(variant):
         state["warm_until"][variant] = time.time() + splat_target.RENDER_WARMUP_S
@@ -263,7 +270,14 @@ def main():
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:
                 progress["label"] = ui.Label("")
-                progress["model"] = ui.ProgressBar(height=14).model
+                with ui.ZStack(height=10):
+                    ui.Rectangle(style={"background_color": LOADING_TRACK_COLOR})
+                    with ui.HStack():
+                        progress["spacer"] = ui.Spacer(width=ui.Percent(0))
+                        ui.Rectangle(
+                            width=ui.Percent(LOADING_BLOCK_PERCENT), style={"background_color": LOADING_BLOCK_COLOR}
+                        )
+                        ui.Spacer()
             ui.Separator()
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Collider", width=70)
