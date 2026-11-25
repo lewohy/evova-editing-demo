@@ -47,8 +47,8 @@ LOADING_BLOCK_COLOR = 0xFF20A0E0
 
 LEFT_MOUSE_BUTTON = 0
 RIGHT_MOUSE_BUTTON = 1
-# 카메라 시나리오가 있는 버튼은 테두리로 구분함 (색은 ABGR)
-CAMERA_BUTTON_STYLE = {"border_width": 2, "border_color": 0xFF20A0E0, "border_radius": 3}
+# 카메라 시나리오가 있는 버튼은 은은한 테두리로 구분함 (색은 ABGR, 앞 두 자리가 불투명도)
+CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_radius": 3}
 CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with camera scenario\nCtrl+Right-click: save current view as its shot"
 
 WINDOW_KEY = "_evova_demo_window"
