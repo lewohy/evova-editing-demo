@@ -14,3 +14,6 @@ wheels/
 
 # Large 3DGS inputs and generated assets
 data/
+
+# Per-PC Isaac Sim install path chosen by tools/launch_isaac.bat
+tools/isaac_path.local.txt
