@@ -12,7 +12,7 @@ import sys
 import omni.usd
 
 PROJECT_ROOT = r"C:\Users\wh\Obsidian\lewohy\Home\IsaacSim\.workspace\evova-editing-demo"
-SPLAT_PATH = "/World/CarSlot/Target/Visual/Splat"
+SPLAT_PATH = "/World/CarSlot/Target/raw/Align/Splat"
 METHOD = "convex"  # "voxel" | "alpha" | "convex"
 ANIMATE = True
 DURATION_S = 6.0
@@ -45,8 +45,14 @@ def main():
         "visible": SHOW_COLLIDER,
     }
     if ANIMATE:
-        animation = collider_animation.animate_splat_collider(stage, SPLAT_PATH, duration_s=DURATION_S, **options)
-        print(f"Animating {METHOD} collider ({animation.final_mesh.faces} faces) for {DURATION_S}s")
+        collider_animation.animate_splat_collider(
+            stage,
+            SPLAT_PATH,
+            duration_s=DURATION_S,
+            on_ready=lambda a: print(f"Animating {METHOD} collider ({a.final_mesh.faces} faces) for {DURATION_S}s"),
+            **options,
+        )
+        print(f"Computing {METHOD} collider in the background...")
     else:
         result = splat_collider.build_splat_collider(stage, SPLAT_PATH, **options)
         print(

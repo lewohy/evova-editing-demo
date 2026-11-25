@@ -10,6 +10,7 @@
 """
 
 import builtins
+import threading
 import time
 
 import numpy as np
@@ -29,6 +30,9 @@ PREVIEW_POINT_WIDTH_M = 0.02
 PREVIEW_MAX_POINTS = 20000
 CONVEX_INITIAL_POINTS = 64
 RUNNING_KEY = "_evova_collider_animation"
+PENDING_KEY = "_evova_collider_pending"
+# convex 미리보기는 매 프레임 껍질을 다시 계산하므로 점 수를 이만큼으로 줄여서 씀 (최종 충돌체는 전체 점으로 계산)
+PREVIEW_HULL_MAX_POINTS = 20000
 
 
 def stop_running():
@@ -60,7 +64,10 @@ class _Animation:
         # 중심에서 가까운 순서. convex는 점 순서, 나머지는 면 순서로 씀.
         center = np.median(splat_points.points, axis=0)
         if method == "convex":
-            self.order = np.argsort(np.linalg.norm(splat_points.points - center, axis=1))
+            order = np.argsort(np.linalg.norm(splat_points.points - center, axis=1))
+            # 미리보기용으로 고르게 솎음. 멀리 떨어진 잡티(순서 끝)도 빠지지 않게 마지막 점은 항상 넣음.
+            step = max(1, -(-len(order) // PREVIEW_HULL_MAX_POINTS))
+            self.order = np.concatenate([order[::step], order[-1:]])
         else:
             self.face_order = self._face_order(final_mesh, center)
 
@@ -113,7 +120,7 @@ class _Animation:
         if self.method == "convex":
             from scipy.spatial import ConvexHull
 
-            count = max(CONVEX_INITIAL_POINTS, int(len(points) * t))
+            count = max(CONVEX_INITIAL_POINTS, int(len(self.order) * t))
             subset = points[self.order[:count]]
             try:
                 hull = ConvexHull(subset)
@@ -197,30 +204,69 @@ def animate_splat_collider(
     collider_name=splat_collider.DEFAULT_COLLIDER_NAME,
     visible=False,
     on_done=None,
+    on_ready=None,
+    on_error=None,
 ):
-    """충돌체 생성 과정을 duration_s 동안 보여주고, hold_s 뒤에 최종 충돌체를 붙임. 바로 돌아옴."""
-    splat_points = splat_collider.collect_splat_points(stage, splat_path, opacity_min)
-    final_mesh = splat_collider.compute_collider_mesh(splat_points, method, voxel_size_m, alpha_m)
+    """충돌체를 계산한 뒤 생성 과정을 duration_s 동안 보여주고, hold_s 뒤에 최종 충돌체를 붙임. 바로 돌아옴.
 
-    # 이전 충돌체가 있으면 과정이 잘 보이도록 숨김 (끝나면 새로 붙이면서 덮어씀)
-    # 이전 충돌체는 숨기기만 하면 물리 디버그 표시에 계속 그려지므로, 과정 동안 비활성화함 (끝나면 다시 붙이면서 활성화)
-    old = stage.GetPrimAtPath(Sdf.Path(splat_path).GetParentPath().AppendChild(collider_name))
-    if old:
-        old.SetActive(False)
+    계산(alpha는 수 초)은 백그라운드 스레드에서 해서 그동안 화면이 멈추지 않게 함.
+    계산이 끝나면 메인 스레드에서 on_ready(animation)를 부르고 애니메이션을 시작함.
+    계산 중에 다시 부르면 이전 계산 결과는 버림.
+    """
+    stop_running()
+    # USD 읽기만 메인 스레드에서 하고, 점 거르기와 솎기, 충돌체 계산은 백그라운드에서 함
+    arrays = splat_collider.read_splat_arrays(stage, splat_path)
+    token = object()
+    setattr(builtins, PENDING_KEY, token)
+    result = {}
 
-    animation = _Animation(
-        stage,
-        splat_path,
-        splat_points,
-        method,
-        final_mesh,
-        {
-            "duration_s": duration_s,
-            "hold_s": hold_s,
-            "collider_name": collider_name,
-            "visible": visible,
-            "on_done": on_done,
-        },
-    )
-    animation.begin()
-    return animation
+    def work():
+        try:
+            points = splat_collider.make_splat_points(arrays, opacity_min)
+            result["points"] = points
+            result["mesh"] = splat_collider.compute_collider_mesh(points, method, voxel_size_m, alpha_m)
+        except Exception as exc:  # noqa: BLE001 — 실패 원인을 UI에 보여주기 위함
+            result["error"] = exc
+
+    def start(splat_points, mesh):
+        # 이전 충돌체는 숨기기만 하면 물리 디버그 표시와 와이어에 계속 그려지므로, 과정 동안 비활성화함.
+        # 끝나면 새로 붙이면서 다시 활성화함.
+        old = stage.GetPrimAtPath(Sdf.Path(splat_path).GetParentPath().AppendChild(collider_name))
+        if old:
+            old.SetActive(False)
+        animation = _Animation(
+            stage,
+            splat_path,
+            splat_points,
+            method,
+            mesh,
+            {
+                "duration_s": duration_s,
+                "hold_s": hold_s,
+                "collider_name": collider_name,
+                "visible": visible,
+                "on_done": on_done,
+            },
+        )
+        animation.begin()
+        if on_ready:
+            on_ready(animation)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    holder = {}
+
+    def poll(_event):
+        if thread.is_alive():
+            return
+        holder["sub"].unsubscribe()
+        if getattr(builtins, PENDING_KEY, None) is not token:
+            return  # 그 사이 다른 Build가 시작됨
+        delattr(builtins, PENDING_KEY)
+        if "error" in result:
+            if on_error:
+                on_error(result["error"])
+            return
+        start(result["points"], result["mesh"])
+
+    holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(poll)

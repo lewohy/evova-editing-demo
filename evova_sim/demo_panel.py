@@ -119,18 +119,22 @@ def show(project_root):
     # --- 진행 막대 ---
 
     def update_progress(_event=None):
+        """로딩 막대: 충돌체 계산 중이거나 새 3DGS를 렌더러가 그리는 중일 때 보임."""
         now = time.time()
         waiting = {v: t for v, t in state["warm_until"].items() if t > now}
         frame = progress["frame"]
-        if not waiting:
+        if state.get("busy"):
+            text = state["busy"]
+        elif waiting:
+            # 렌더러가 다 그렸는지 알 수 없어서 끝나는 시점은 실측 시간 기준임
+            text = f"Loading {max(waiting.items(), key=lambda item: item[1])[0]} 3DGS into renderer..."
+        else:
             frame.visible = False
             return
-        # 렌더러가 다 그렸는지 알 수 없어서 진행률 대신 좌우로 오가는 막대만 보여줌 (끝나는 시점은 실측 시간 기준)
-        variant = max(waiting.items(), key=lambda item: item[1])[0]
         phase = 0.5 - 0.5 * math.cos(2 * math.pi * now / LOADING_PERIOD_S)
         frame.visible = True
         progress["spacer"].width = ui.Percent((100 - LOADING_BLOCK_PERCENT) * phase)
-        progress["label"].text = f"Loading {variant} 3DGS into renderer..."
+        progress["label"].text = text
 
     def start_warmup(variant):
         state["warm_until"][variant] = time.time() + splat_target.RENDER_WARMUP_S
@@ -252,10 +256,21 @@ def show(project_root):
         omni.timeline.get_timeline_interface().stop()
         method = METHODS[method_collection.model.as_int]
 
+        def ready(animation):
+            state["busy"] = None
+            status("collider", f"Collider: building {method} ({animation.final_mesh.faces} faces)...")
+
+        def failed(error):
+            state["busy"] = None
+            status("collider", f"Collider: {method} failed ({error})")
+
         def done(_path, collider_file):
             status("collider", f"Collider: {method} ({os.path.basename(collider_file)})")
 
-        animation = collider_animation.animate_splat_collider(
+        # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+        state["busy"] = f"Computing {method} collider..."
+        status("collider", f"Collider: computing {method}...")
+        collider_animation.animate_splat_collider(
             current_stage(),
             splat_target.splat_path(shown),
             method=method,
@@ -263,8 +278,9 @@ def show(project_root):
             collider_name=os.path.basename(splat_target.collider_path(shown)),
             visible=SHOW_COLLIDER_MESH,
             on_done=done,
+            on_ready=ready,
+            on_error=failed,
         )
-        status("collider", f"Collider: building {method} ({animation.final_mesh.faces} faces)...")
 
     def on_toggle_collider():
         shown = splat_target.shown_variant(current_stage())

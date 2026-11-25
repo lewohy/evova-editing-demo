@@ -24,6 +24,10 @@ DEFAULT_METHOD = "alpha"
 DEFAULT_VOXEL_SIZE_M = 0.1
 DEFAULT_ALPHA_M = 0.15
 DEFAULT_OPACITY_MIN = 0.5
+# 점을 이 크기(m) 칸마다 하나로 솎음.
+# alpha 감싸는 크기(0.15m)의 1/5이라 충돌체 모양은 거의 그대로임.
+# 86만 개짜리 3DGS에서 alpha 계산이 37초(그중 15초는 화면 멈춤) 걸리던 것을 줄이려는 것임.
+DEFAULT_DOWNSAMPLE_M = 0.03
 DEFAULT_COLLIDER_NAME = "Collider"
 COLLIDER_FILE_SUFFIX = "_collider"
 COLLIDER_DIGEST_LENGTH = 8
@@ -68,18 +72,52 @@ class ColliderResult:
     faces: int
 
 
-def collect_splat_points(stage, splat_path, opacity_min=DEFAULT_OPACITY_MIN):
+def downsample(points, cell):
+    """cell 크기 칸마다 점 하나만 남김 (칸 안에서 처음 나온 점)."""
+    if len(points) == 0 or cell <= 0:
+        return points
+    _, first = np.unique(np.floor(points / cell).astype(np.int64), axis=0, return_index=True)
+    return points[np.sort(first)]
+
+
+@dataclass
+class SplatArrays:
+    """장면에서 읽은 splat 원본 배열. USD 읽기는 메인 스레드에서 하고, 나머지 계산은 다른 스레드에서 할 수 있게 나눔."""
+
+    prim_path: str
+    positions: np.ndarray
+    opacities: np.ndarray
+    world_scale: float
+
+
+def read_splat_arrays(stage, splat_path):
     prim = stage.GetPrimAtPath(splat_path)
     if not prim or not prim.IsValid():
         raise RuntimeError(f"Splat prim not found: {splat_path}")
-    positions = np.asarray(prim.GetAttribute("positions").Get(), dtype=np.float64)
-    opacities = np.asarray(prim.GetAttribute("opacities").Get(), dtype=np.float64)
-    return SplatPoints(
+    return SplatArrays(
         prim_path=str(prim.GetPath()),
-        points=positions[opacities >= opacity_min],
-        total=len(positions),
+        positions=np.asarray(prim.GetAttribute("positions").Get(), dtype=np.float64),
+        opacities=np.asarray(prim.GetAttribute("opacities").Get(), dtype=np.float64),
         world_scale=_world_scale(prim),
     )
+
+
+def make_splat_points(arrays, opacity_min=DEFAULT_OPACITY_MIN, downsample_m=DEFAULT_DOWNSAMPLE_M):
+    """불투명한 가우시안 중심점만 남기고 downsample_m(실제 크기) 칸마다 하나로 솎음.
+
+    USD를 건드리지 않아서 다른 스레드에서 써도 됨.
+    """
+    points = arrays.positions[arrays.opacities >= opacity_min]
+    return SplatPoints(
+        prim_path=arrays.prim_path,
+        points=downsample(points, downsample_m / arrays.world_scale),
+        total=len(arrays.positions),
+        world_scale=arrays.world_scale,
+    )
+
+
+def collect_splat_points(stage, splat_path, opacity_min=DEFAULT_OPACITY_MIN, downsample_m=DEFAULT_DOWNSAMPLE_M):
+    return make_splat_points(read_splat_arrays(stage, splat_path), opacity_min, downsample_m)
 
 
 def _triangles(vertices, triangles):
