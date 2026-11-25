@@ -9,8 +9,15 @@ Before and After differ only in the input `.ply`.
 
 - `isaac/`: scripts that run **inside Isaac Sim** (stage setup, vehicle control, capture).
 - `evova_sim/`: reusable modules for Isaac Sim (for example `splat_collider`: build a collider for any 3DGS splat prim).
-  `isaac/` scripts add the project root to `sys.path` and `importlib.reload` the module so edits apply without restarting.
-- `tools/`: scripts that run **outside Isaac Sim** in the uv environment (for example `.ply` to collision mesh conversion).
+  `evova_sim/demo_panel.py` is the demo control panel; `evova_sim/loader.py` reloads every module from disk in dependency order.
+  Add new modules to `loader.MODULES` so Reload picks them up.
+- `exts/evova.demo/`: thin Isaac Sim extension. On startup it opens `scenes/demo.usda` (if no scene is open) and shows the panel.
+  The `EVOVA > Reload` menu reloads `evova_sim` and reshows the panel, so code edits apply without restarting Isaac Sim.
+  Keep logic in `evova_sim/`, not in the extension.
+- `tools/`: scripts that run **outside Isaac Sim**.
+  `tools/launch_isaac.bat` starts Isaac Sim with the extension; it asks for the Isaac Sim folder once and saves it to the
+  git-ignored `tools/isaac_path.local.txt` (`-ChangePath` asks again). `.bat`/`.ps1` files stay ASCII with CRLF line endings,
+  because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 - `scenes/`: Isaac Sim scene files (`.usda`).
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
 - `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
