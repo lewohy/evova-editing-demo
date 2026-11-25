@@ -8,6 +8,7 @@
 """
 
 import builtins
+import json
 import math
 import os
 import time
@@ -31,7 +32,9 @@ from . import (
 )
 
 BUILD_DURATION_S = 6.0
+# 주행 속도 기본값. 제어판에서 바꾼 값은 DRIVE_SETTINGS_FILE에 저장되어 다음에 열 때도 쓰임.
 DRIVE_SPEED_KMH = 60.0
+DRIVE_SETTINGS_FILE = os.path.join("scenes", "drive_settings.json")
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
 SHOW_COLLIDER_MESH = True
@@ -47,6 +50,21 @@ RIGHT_MOUSE_BUTTON = 1
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
 PROGRESS_KEY = "_evova_demo_progress"
+
+
+def load_drive_speed(project_root):
+    """저장해 둔 주행 속도(km/h). 파일이 없거나 값이 잘못되었으면 기본값을 씀."""
+    try:
+        with open(os.path.join(project_root, DRIVE_SETTINGS_FILE), encoding="utf-8") as f:
+            speed = float(json.load(f)["speed_kmh"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return DRIVE_SPEED_KMH
+    return speed if speed > 0 else DRIVE_SPEED_KMH
+
+
+def save_drive_speed(project_root, speed_kmh):
+    with open(os.path.join(project_root, DRIVE_SETTINGS_FILE), "w", encoding="utf-8") as f:
+        json.dump({"speed_kmh": speed_kmh}, f, indent=2)
 
 
 def close():
@@ -297,8 +315,15 @@ def show(project_root):
 
     # --- 주행 ---
 
+    def on_speed_changed(model):
+        # 입력 중에 잠깐 0이 될 수 있으므로 0 이하는 저장만 건너뜀
+        if model.as_float > 0:
+            save_drive_speed(project_root, model.as_float)
+
     def on_start():
-        vehicle_drive.restart_drive(controller, speed_model.as_float)
+        speed = speed_model.as_float if speed_model.as_float > 0 else load_drive_speed(project_root)
+        speed_model.set_value(speed)
+        vehicle_drive.restart_drive(controller, speed)
 
     def on_stop():
         director.stop()
@@ -375,7 +400,8 @@ def show(project_root):
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Drive", width=70)
                 speed_model = ui.FloatField(width=60).model
-                speed_model.set_value(DRIVE_SPEED_KMH)
+                speed_model.set_value(load_drive_speed(project_root))
+                speed_model.add_value_changed_fn(on_speed_changed)
                 ui.Label("km/h", width=40)
                 camera_button("Start", "start", on_start)
                 ui.Button("Stop", clicked_fn=on_stop)
