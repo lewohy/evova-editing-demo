@@ -22,7 +22,8 @@ WIRE_MATERIAL_PATH = "/World/Looks/EvovaColliderWire"
 MDL = "OmniPBR.mdl"
 MDL_MATERIAL = "OmniPBR"
 FILL_EMISSIVE_INTENSITY = 300.0
-WIRE_EMISSIVE_INTENSITY = 1500.0
+# 3D 와이어는 발광만으로 색을 내므로, 고른 색 밝기가 그대로 나오도록 세게 둠 (8000이면 도로에 빛이 번짐)
+WIRE_EMISSIVE_INTENSITY = 4000.0
 NO_SHADOW_PRIMVAR = "doNotCastShadows"
 
 
@@ -111,12 +112,18 @@ def ensure_fill_material(stage, settings):
 
 
 def ensure_wire_material(stage, settings):
+    """3D 와이어 재질. 빛을 받는 성분을 모두 끄고 발광만 남겨서, 기즈모처럼 명암 없는 평평한 단색으로 보이게 함."""
     material, shader = _omnipbr(stage, WIRE_MATERIAL_PATH)
     color = Gf.Vec3f(*settings.wire_color)
+    black = Gf.Vec3f(0.0, 0.0, 0.0)
     _set_inputs(
         shader,
         {
-            "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, color),
+            "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, black),
+            "albedo_brightness": (Sdf.ValueTypeNames.Float, 0.0),
+            "specular_level": (Sdf.ValueTypeNames.Float, 0.0),
+            "metallic_constant": (Sdf.ValueTypeNames.Float, 0.0),
+            "reflection_roughness_constant": (Sdf.ValueTypeNames.Float, 1.0),
             "enable_emission": (Sdf.ValueTypeNames.Bool, True),
             "emissive_color": (Sdf.ValueTypeNames.Color3f, color),
             "emissive_intensity": (Sdf.ValueTypeNames.Float, WIRE_EMISSIVE_INTENSITY),
