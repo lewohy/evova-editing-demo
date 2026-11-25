@@ -15,6 +15,7 @@
 ply마다 좌표 보정값은 ply 옆의 <이름>.align.json에 둠. 없으면 가우시안 분포로 추정해서 만듦.
 """
 
+import builtins
 import json
 import os
 import threading
@@ -38,6 +39,10 @@ SPLAT_SUFFIX = "_splat.usdc"
 ALIGN_SUFFIX = ".align.json"
 SPLAT_PRIM_NAME = "Splat"
 SPLAT_UP_AXIS = "Z"  # 메타데이터만 장면과 맞춤 (점 좌표는 원본 축 그대로)
+# 변환 중에는 이 이름으로 쓰고 끝나면 바꿔서, 쓰다 만 .usdc를 불러오지 않게 함
+CONVERTING_SUFFIX = "_splat.converting.usdc"
+# 변환 중인 .usdc 경로 → 끝나면 부를 콜백들. 모듈을 다시 불러와도 유지되도록 builtins에 둠.
+CONVERTING_KEY = "_evova_converting"
 
 # 안 쓰는 3DGS를 치워 두는 위치 (자리 기준, m)
 PARK_OFFSET = (0.0, 0.0, -1000.0)
@@ -262,7 +267,9 @@ def convert(ply_path, usdc_path):
     from omni.kit.converter.gsplat import read_ply, write_gaussian_splat_usd
 
     data = read_ply(ply_path)
-    write_gaussian_splat_usd(data, usdc_path, source_file=ply_path, prim_name=SPLAT_PRIM_NAME, up_axis=SPLAT_UP_AXIS)
+    temp_path = usdc_path[: -len(SPLAT_SUFFIX)] + CONVERTING_SUFFIX
+    write_gaussian_splat_usd(data, temp_path, source_file=ply_path, prim_name=SPLAT_PRIM_NAME, up_axis=SPLAT_UP_AXIS)
+    os.replace(temp_path, usdc_path)
 
 
 def _run_in_background(work, on_finished):
@@ -340,4 +347,15 @@ def prepare(stage, project_root, variant, name, fallback_alignment, on_status, o
         else:
             place()
 
-    _run_in_background(lambda: convert(ply_path, usdc_path), finished)
+    # 같은 파일을 변환 중이면 새로 변환하지 않고 끝나기를 기다림
+    converting = builtins.__dict__.setdefault(CONVERTING_KEY, {})
+    if usdc_path in converting:
+        converting[usdc_path].append(finished)
+        return
+    converting[usdc_path] = [finished]
+
+    def all_finished(error):
+        for callback in converting.pop(usdc_path, []):
+            callback(error)
+
+    _run_in_background(lambda: convert(ply_path, usdc_path), all_finished)

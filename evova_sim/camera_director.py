@@ -155,6 +155,10 @@ class Director:
         stream = omni.kit.app.get_app().get_update_event_stream()
         self._sub = stream.create_subscription_to_pop(self._on_update, name="evova camera director")
 
+    @property
+    def playing(self):
+        return self._sub is not None
+
     def stop(self, reason=None):
         if self._sub:
             self._sub.unsubscribe()

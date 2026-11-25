@@ -47,6 +47,12 @@ LOADING_BLOCK_COLOR = 0xFF20A0E0
 
 LEFT_MOUSE_BUTTON = 0
 RIGHT_MOUSE_BUTTON = 1
+# 작업 중에도 누를 수 있는 버튼 (진행 중인 작업을 멈춤). 나머지는 작업이 끝날 때까지 막음.
+FREE_KEYS = ("reset",)
+# 주행은 이 속도를 넘었다가 거의 멈추면(충돌 등) 끝난 것으로 봄
+DRIVE_MOVING_KMH = 5.0
+DRIVE_STOPPED_KMH = 0.5
+DRIVE_START_TIMEOUT_S = 10.0
 # 카메라 시나리오가 있는 버튼은 은은한 테두리로 구분함 (색은 ABGR, 앞 두 자리가 불투명도)
 CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_radius": 3}
 CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with camera scenario\nCtrl+Right-click: save current view as its shot"
@@ -139,10 +145,57 @@ def show(project_root):
     def current_stage():
         return omni.usd.get_context().get_stage()
 
+    # --- 진행 중인 작업 ---
+    # 같은 버튼을 다시 누르면 취소하고 새로 시작하고, 다른 버튼은 끝날 때까지 막음 (Reset, Stop은 언제나 됨)
+
+    task = {"key": None, "running": None, "locked": None}
+    lockable = []  # (버튼 키 또는 None, 위젯). 작업 중에는 그 작업의 버튼만 켜 둠.
+    build = {"running": False}
+    loads = {}  # variant → 지금 유효한 Load 표식. 다시 누르거나 취소하면 이전 Load는 끝나도 무시함.
+    drive = {"active": False, "moved": False, "started": 0.0}
+
+    def cancel_task():
+        director.stop()
+        if build["running"]:
+            collider_animation.cancel()
+            build["running"] = False
+            state["busy"] = None
+        loads.clear()
+        task["key"] = task["running"] = None
+
+    def begin_task(key, running):
+        # 카메라 시나리오가 재생 중이면 그것도 작업이 진행 중인 것으로 봄
+        task["key"] = key
+        task["running"] = lambda: (running is not None and running()) or director.playing
+
+    def update_task():
+        if task["key"] and not task["running"]():
+            task["key"] = task["running"] = None
+        locked = task["key"]
+        if locked == task["locked"]:
+            return
+        task["locked"] = locked
+        for key, widget in lockable:
+            widget.enabled = not locked or key == locked
+        for combo, _items in combos.values():
+            combo.enabled = not locked
+
+    def drive_running():
+        if not drive["active"]:
+            return False
+        elapsed = time.time() - drive["started"]
+        # 출발 직후 한 프레임은 타임라인이 아직 멈춰 있음
+        if elapsed > 1.0 and not omni.timeline.get_timeline_interface().is_playing():
+            drive["active"] = False
+        elif not drive["moved"] and elapsed > DRIVE_START_TIMEOUT_S:
+            drive["active"] = False
+        return drive["active"]
+
     # --- 진행 막대 ---
 
     def update_progress(_event=None):
         """로딩 막대: 충돌체 계산 중이거나 새 3DGS를 렌더러가 그리는 중일 때 보임."""
+        update_task()
         now = time.time()
         waiting = {v: t for v, t in state["warm_until"].items() if t > now}
         frame = progress["frame"]
@@ -184,17 +237,21 @@ def show(project_root):
         extra = f" (up {alignment.up}, x{alignment.scale:.2f})" if alignment else ""
         return f"3DGS: {shown} / {splat_target.loaded_name(current_stage(), shown)}{extra}"
 
-    def prepare(variant, then=None):
+    def prepare(variant, then=None, failed=None):
         """고른 ply를 땅 아래에 미리 불러 둠. 새로 불렀으면 렌더러가 그릴 시간을 진행 막대로 보여줌."""
         name = selected(variant)
         if not name:
             if then:
                 status("splat", f"3DGS: no .ply in data/{variant}")
+            if failed:
+                failed()
             return
         fallback = state["alignment"].get("raw") if variant == "edited" else None
 
         def done(alignment, fresh):
             if alignment is None:
+                if failed:
+                    failed()
                 return
             state["alignment"][variant] = alignment
             if fresh:
@@ -213,17 +270,28 @@ def show(project_root):
         )
 
     def on_load(variant):
+        """작업이 진행 중인지 알려 주는 함수를 돌려줌 (변환과 렌더러가 그리는 시간까지)."""
         omni.timeline.get_timeline_interface().stop()
+        token = object()
+        loads[variant] = token
 
         def show():
+            if loads.get(variant) is not token:
+                return  # 취소됨
+            del loads[variant]
             splat_target.show(current_stage(), variant)
             status("splat", splat_label())
             status("collider", "Collider: none (press Build)")
 
-        prepare(variant, then=show)
+        def failed():
+            if loads.get(variant) is token:
+                del loads[variant]
+
+        prepare(variant, then=show, failed=failed)
+        return lambda: variant in loads or state["warm_until"].get(variant, 0.0) > time.time()
 
     def on_reset_all():
-        director.stop()
+        drive["active"] = False
         vehicle_drive.stop_drive(controller)
         splat_target.show(current_stage(), None)
         status("splat", "3DGS: none")
@@ -249,6 +317,7 @@ def show(project_root):
         items = combo_items(variant)
         current = selected(variant)
         combo = ui.ComboBox(items.index(current) if current in items else 0, *items)
+        combo.enabled = not task["key"]
         combos[variant] = (combo, items)
 
         # 다른 파일을 고르면 기억해 두고 바로 땅 아래에 미리 불러 둠
@@ -285,12 +354,15 @@ def show(project_root):
 
         def failed(error):
             state["busy"] = None
+            build["running"] = False
             status("collider", f"Collider: {method} failed ({error})")
 
         def done(_path, collider_file):
+            build["running"] = False
             status("collider", f"Collider: {method} ({os.path.basename(collider_file)})")
 
         # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+        build["running"] = True
         state["busy"] = f"Computing {method} collider..."
         status("collider", f"Collider: computing {method}...")
         collider_animation.animate_splat_collider(
@@ -304,6 +376,7 @@ def show(project_root):
             on_ready=ready,
             on_error=failed,
         )
+        return lambda: build["running"]
 
     def on_toggle_collider():
         shown = splat_target.shown_variant(current_stage())
@@ -328,9 +401,12 @@ def show(project_root):
         speed = speed_model.as_float if speed_model.as_float > 0 else load_drive_speed(project_root)
         speed_model.set_value(speed)
         vehicle_drive.restart_drive(controller, speed)
+        drive.update(active=True, moved=False, started=time.time())
+        return drive_running
 
     def on_stop():
-        director.stop()
+        cancel_task()
+        drive["active"] = False
         vehicle_drive.stop_drive(controller)
 
     # --- 카메라 연출 버튼 ---
@@ -351,18 +427,37 @@ def show(project_root):
                 status("camera", f"Camera: saved '{key}' ({frame})")
 
         def on_click():
-            action()
-            if pressed["shift"]:
+            # 다른 작업이 진행 중이면 무시함 (버튼도 꺼져 있음). 같은 버튼이면 이전 작업을 취소하고 다시 함.
+            if task["key"] and task["key"] != key and key not in FREE_KEYS:
+                return
+            shift = pressed["shift"]
+            cancel_task()
+            running = action()
+            if shift:
                 director.play(camera_scenarios.SCENARIOS[key])
                 status("camera", f"Camera: playing '{key}'")
+            if running or shift:
+                begin_task(key, running)
 
         button = ui.Button(
             text, clicked_fn=on_click, style=CAMERA_BUTTON_STYLE, tooltip=CAMERA_BUTTON_TOOLTIP, **kwargs
         )
         button.set_mouse_pressed_fn(on_mouse)
+        if key not in FREE_KEYS:
+            lockable.append((key, button))
         return button
 
+    def lock(widget):
+        """작업 중에는 꺼 둘 위젯으로 등록함."""
+        lockable.append((None, widget))
+        return widget
+
     def on_step(c):
+        if drive["active"]:
+            if c.speed_kmh > DRIVE_MOVING_KMH:
+                drive["moved"] = True
+            elif drive["moved"] and c.speed_kmh < DRIVE_STOPPED_KMH:
+                drive["active"] = False
         x = c.position[0] if c.position is not None else 0.0
         status("drive", f"Drive: {c.speed_kmh:5.1f} / {c.target_kmh:.0f} km/h, x = {x:6.2f} m")
 
@@ -383,8 +478,8 @@ def show(project_root):
                     camera_button("Load", f"load_{variant}", lambda v=variant: on_load(v), width=60)
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
-                ui.Button("Refresh list", clicked_fn=on_refresh)
-                ui.Button("Flip up/down", clicked_fn=on_flip)
+                lock(ui.Button("Refresh list", clicked_fn=on_refresh))
+                lock(ui.Button("Flip up/down", clicked_fn=on_flip))
                 ui.Button("Display...", clicked_fn=lambda: display_window.show_window(project_root))
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:
@@ -401,7 +496,7 @@ def show(project_root):
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Collider", width=70)
                 for method in METHODS:
-                    ui.RadioButton(text=method.capitalize(), radio_collection=method_collection)
+                    lock(ui.RadioButton(text=method.capitalize(), radio_collection=method_collection))
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
                 camera_button("Build", "build", on_build)
@@ -409,7 +504,7 @@ def show(project_root):
             ui.Separator()
             with ui.HStack(height=26, spacing=6):
                 ui.Label("Drive", width=70)
-                speed_model = ui.FloatField(width=60).model
+                speed_model = lock(ui.FloatField(width=60)).model
                 speed_model.set_value(load_drive_speed(project_root))
                 speed_model.add_value_changed_fn(on_speed_changed)
                 ui.Label("km/h", width=40)

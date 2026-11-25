@@ -42,6 +42,14 @@ def stop_running():
         running.finish(attach=False)
 
 
+def cancel():
+    """계산 중이거나 애니메이션 중인 Build를 취소함. 이전 충돌체는 그대로 남음."""
+    # 계산 결과는 PENDING_KEY 표식이 바뀌었는지 보고 버려짐 (계산 중에는 이전 충돌체를 건드리지 않음)
+    if hasattr(builtins, PENDING_KEY):
+        delattr(builtins, PENDING_KEY)
+    stop_running()
+
+
 class _Animation:
     def __init__(self, stage, splat_path, splat_points, method, final_mesh, options):
         self.stage = stage
