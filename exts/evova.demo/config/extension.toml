@@ -1,0 +1,18 @@
+[package]
+title = "EVOVA Demo"
+version = "0.1.0"
+description = "EVOVA 3DGS collider demo: opens the demo scene and shows the control panel on startup."
+category = "Simulation"
+keywords = ["evova", "3dgs", "demo"]
+
+[dependencies]
+"omni.kit.uiapp" = {}
+"omni.kit.menu.utils" = {}
+"omni.usd" = {}
+"omni.physx" = {}
+"omni.kit.viewport.utility" = {}
+"omni.kit.converter.gsplat" = {}
+"isaacsim.util.debug_draw" = {}
+
+[[python.module]]
+name = "evova.demo"
