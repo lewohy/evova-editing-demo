@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (44.829525040330445, -13.214644282868132, 3.122146815169361)
-                double3 target = (53.79261803754663, -1.778305408690656, 3.236676628889204)
+                double3 position = (68.1756752101962, -5.354606359800079, 3.6757519816131867)
+                double3 target = (59.90590149650653, 1.2072237663923469, 0.20541653394232995)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -567,7 +567,7 @@ def Xform "World"
             int[] physxVehicleSteering:wheels = [0, 1]
             quatf xformOp:orient = (1, 0, 0, 0)
             float3 xformOp:scale = (1, 1, 1)
-            float3 xformOp:translate = (0, -1.5, 0.85)
+            float3 xformOp:translate = (-90, -1.5, 0.85)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def Xform "LeftWheel1References" (
@@ -589,11 +589,11 @@ def Xform "World"
                 float physxVehicleWheel:width = 0.15
                 prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
                 int physxVehicleWheelAttachment:index = 0
-                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.3, 1, -0.325)
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.4578376, 0.81704724, -0.325)
                 vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
                 quatf xformOp:orient = (1, 0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
-                float3 xformOp:translate = (1.3, 1, -0.5)
+                float3 xformOp:translate = (1.4578376, 0.81704724, -0.5)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
                 def Cylinder "Render"
@@ -602,6 +602,59 @@ def Xform "World"
                     float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
                     double height = 0.15
                     double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (0.9735524383080849, 0, 0.2284636595132613, -0.00007839764832313257)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (-0.8170472323196472, -0.3321826912593242, -1.5751322211895622)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -624,11 +677,11 @@ def Xform "World"
                 float physxVehicleWheel:width = 0.15
                 prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
                 int physxVehicleWheelAttachment:index = 1
-                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.3, -1, -0.325)
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.4578406, -0.81403804, -0.325)
                 vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
                 quatf xformOp:orient = (1, 0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
-                float3 xformOp:translate = (1.3, -1, -0.5)
+                float3 xformOp:translate = (1.4578406, -0.81403804, -0.5)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
                 def Cylinder "Render"
@@ -637,6 +690,59 @@ def Xform "World"
                     float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
                     double height = 0.15
                     double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (0.9735524378367034, 0, 0.22846366152194197, -0.00007839769893107927)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (0.814038022938733, -0.3321825337424346, -1.5751351968596037)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -659,11 +765,11 @@ def Xform "World"
                 float physxVehicleWheel:width = 0.15
                 prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
                 int physxVehicleWheelAttachment:index = 2
-                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.3, 1, -0.325)
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.4578376, 0.8170472, -0.325)
                 vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
                 quatf xformOp:orient = (1, 0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
-                float3 xformOp:translate = (-1.3, 1, -0.5)
+                float3 xformOp:translate = (-1.4578376, 0.8170472, -0.5)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
                 def Cylinder "Render"
@@ -672,6 +778,59 @@ def Xform "World"
                     float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
                     double height = 0.15
                     double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (-0.8170471787452698, -0.3311828828870883, 1.340542842374023)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -694,11 +853,11 @@ def Xform "World"
                 float physxVehicleWheel:width = 0.15
                 prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
                 int physxVehicleWheelAttachment:index = 3
-                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.3, -1, -0.325)
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.4578338, -0.8140379, -0.325)
                 vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
                 quatf xformOp:orient = (1, 0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
-                float3 xformOp:translate = (-1.3, -1, -0.5)
+                float3 xformOp:translate = (-1.4578338, -0.8140379, -0.5)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
                 def Cylinder "Render"
@@ -707,6 +866,59 @@ def Xform "World"
                     float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
                     double height = 0.15
                     double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (0.8140379190444946, -0.331182525361274, 1.340539019621011)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -717,8 +929,8 @@ def Xform "World"
                 float physxCollision:contactOffset = 0.02
                 float physxCollision:restOffset = 0
                 uniform token purpose = "guide"
-                float3 xformOp:scale = (2, 1, 0.5)
-                float3 xformOp:translate = (0, 0, 0)
+                float3 xformOp:scale = (2.49, 0.95, 0.6)
+                float3 xformOp:translate = (-0.11729469, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
             }
 
@@ -729,59 +941,229 @@ def Xform "World"
                 normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (-0, -0, -1), (-0, -0, -1), (-0, -0, -1), (-0, -0, -1), (-1, -0, -0), (-1, -0, -0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (-1, -0, -0), (-1, -0, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0)]
                 point3f[] points = [(-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5), (-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5), (-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5)]
                 color3f[] primvars:displayColor = [(0.2784314, 0.64705884, 1)]
+                token visibility = "invisible"
                 quatf xformOp:orient = (1, 0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
                 float3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            def Camera "Camera" (
-                prepend apiSchemas = ["OmniRtxCameraAutoExposureAPI_1", "OmniRtxCameraExposureAPI_1"]
-            )
+            def Xform "Look"
             {
-                float2 clippingRange = (0.01, 10000000)
-                float exposure:fStop = 5
-                float exposure:responsivity = 1.1026709
-                float exposure:time = 0.02
-                float focalLength = 18.147562
-                float focusDistance = 400
-                bool omni:kit:cameraLock = 1
-                quatd xformOp:orient = (0.4999999999999998, 0.5000000000000001, -0.5000000000000002, -0.5000000000000001)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-4.4283530813652465, 1.9984014443252818e-15, 1.7525842273662993)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                float3 xformOp:rotateXYZ = (90, 0, 90)
+                double3 xformOp:translate = (0, -0.85, -0.11729468940776955)
+                uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:translate"]
+
+                def "Model" (
+                    prepend references = @../data/assets/generic_sedan_car.usd@
+                )
+                {
+                    over "root"
+                    {
+                        over "GLTF_SceneRootNode"
+                        {
+                            over "Car_Rig_187"
+                            {
+                                over "DEF_Body_120" (
+                                    active = true
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Ft_L_124" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Ft_R_128" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Bk_L_132" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Bk_R_136" (
+                                    active = false
+                                )
+                                {
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
-    def Xform "Target"
+    def "Looks"
+    {
+        def Material "EvovaCollider"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+            token outputs:surface.connect = </World/Looks/EvovaCollider/Shader.outputs:surface>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                color3f inputs:diffuse_color_constant = (1, 0.2, 0.8)
+                color3f inputs:emissive_color = (1, 0.2, 0.8)
+                float inputs:emissive_intensity = 300
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.25
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaSlotMarker"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaSlotMarker/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaSlotMarker/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaSlotMarker/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                color3f inputs:diffuse_color_constant = (0.2, 0.8, 1)
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.15
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderWire"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderWire/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderWire/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderWire/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                color3f inputs:diffuse_color_constant = (0.934363, 1, 0)
+                color3f inputs:emissive_color = (0.934363, 1, 0)
+                float inputs:emissive_intensity = 1500
+                bool inputs:enable_emission = 1
+                token outputs:out
+            }
+        }
+    }
+
+    def Xform "CarSlot"
     {
         float3 xformOp:rotateXYZ = (0, 0, 180)
-        float3 xformOp:scale = (2.3, 2.3, 2.3)
         double3 xformOp:translate = (60, -1.5, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
-        def Xform "Visual"
+        def Cube "Marker" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
         {
-            float xformOp:rotateX = -90
-            float xformOp:rotateZ = -60.8
-            double3 xformOp:translate:center = (1.453, -0.58, 1.042)
-            uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+            rel material:binding = </World/Looks/EvovaSlotMarker>
+            bool primvars:doNotCastShadows = 1
+            double size = 1
+            token visibility = "invisible"
+            float3 xformOp:scale = (5, 2, 1.5)
+            double3 xformOp:translate = (0, 0, 0.75)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
 
-            def "Splat" (
-                prepend references = @../data/raw/Audi_S8_2014-brush_splat.usdc@
+        def Xform "Target" (
+            active = true
+        )
+        {
+            token visibility = "inherited"
+            float3 xformOp:scale = (2.3, 2.3, 2.3)
+            uniform token[] xformOpOrder = []
+
+            def Xform "raw" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis g80_yonsei garbage_image_li"
+                    }
+                }
             )
             {
-                token visibility = "inherited"
-            }
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
 
-            def "Collider" (
-                prepend references = @../data/raw/Audi_S8_2014-brush_splat_collider_e3c18656.usdc@
-            )
-            {
-                token visibility = "inherited"
-                matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                uniform token[] xformOpOrder = ["xformOp:transform"]
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.66231
+                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
+                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/raw/20260518_genesis g80_yonsei garbage_image_li_splat.usdc@
+                    )
+                    {
+                        token visibility = "inherited"
+                    }
+
+                    def "Collider" (
+                        active = false
+                        prepend apiSchemas = ["MaterialBindingAPI"]
+                        prepend references = @../data/raw/20260518_genesis g80_yonsei garbage_image_li_splat_collider_ffdc6193.usdc@
+                    )
+                    {
+                        uniform bool doubleSided = 1
+                        rel material:binding = </World/Looks/EvovaCollider>
+                        bool primvars:doNotCastShadows = 1
+                        token visibility = "invisible"
+                        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                        over "Mesh" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            uniform bool doubleSided = 1
+                            rel material:binding = </World/Looks/EvovaCollider>
+                            bool primvars:doNotCastShadows = 1
+                            token visibility = "inherited"
+                        }
+
+                        over "Wire" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            rel material:binding = </World/Looks/EvovaColliderWire>
+                            bool primvars:doNotCastShadows = 1
+                            token visibility = "invisible"
+                            float[] widths = [0.0121413] (
+                                interpolation = "constant"
+                            )
+                        }
+                    }
+
+                    over "ColliderPreviewWire" (
+                        prepend apiSchemas = ["MaterialBindingAPI"]
+                    )
+                    {
+                        rel material:binding = </World/Looks/EvovaColliderWire>
+                        bool primvars:doNotCastShadows = 1
+                        token visibility
+                        float[] widths = [0.0064913044] (
+                            interpolation = "constant"
+                        )
+                    }
+                }
             }
         }
     }
@@ -912,10 +1294,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (-1.4210854715202e-14, -3.5527136788005e-15, -14.530657245974783)
-    float3 xformOp:rotateXYZ = (90.45161, -3.180555e-14, -38.087147)
+    custom uniform vector3d omni:kit:centerOfInterest = (0, 8.881784197001252e-16, -11.112605455067687)
+    float3 xformOp:rotateXYZ = (71.80282, -1.2722219e-14, 51.569)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (44.829525040330445, -13.214644282868132, 3.122146815169361)
+    double3 xformOp:translate = (68.1756752101962, -5.354606359800079, 3.6757519816131867)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
