@@ -45,7 +45,11 @@ LOADING_BLOCK_PERCENT = 25
 LOADING_TRACK_COLOR = 0xFF303030
 LOADING_BLOCK_COLOR = 0xFF20A0E0
 
+LEFT_MOUSE_BUTTON = 0
 RIGHT_MOUSE_BUTTON = 1
+# 카메라 시나리오가 있는 버튼은 테두리로 구분함 (색은 ABGR)
+CAMERA_BUTTON_STYLE = {"border_width": 2, "border_color": 0xFF20A0E0, "border_radius": 3}
+CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with camera scenario\nCtrl+Right-click: save current view as its shot"
 
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
@@ -334,21 +338,27 @@ def show(project_root):
     director.on_status = lambda text: status("camera", text)
 
     def camera_button(text, key, action, **kwargs):
-        """왼쪽 클릭은 기능만, Shift + 우클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 지금 시점을 저장함."""
+        """클릭은 기능만, Shift + 클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 지금 시점을 저장함."""
+        # clicked_fn은 보조 키를 모르므로, 누를 때 Shift 여부를 기억해 두고 클릭 때 씀
+        pressed = {"shift": False}
 
         def on_mouse(_x, _y, button, modifier):
-            if button != RIGHT_MOUSE_BUTTON:
-                return
-            if modifier & carb.input.KEYBOARD_MODIFIER_FLAG_CONTROL:
+            if button == LEFT_MOUSE_BUTTON:
+                pressed["shift"] = bool(modifier & carb.input.KEYBOARD_MODIFIER_FLAG_SHIFT)
+            elif button == RIGHT_MOUSE_BUTTON and modifier & carb.input.KEYBOARD_MODIFIER_FLAG_CONTROL:
                 frame = camera_scenarios.SHOT_FRAMES.get(key, "slot")
                 director.save_shot(key, frame)
                 status("camera", f"Camera: saved '{key}' ({frame})")
-            elif modifier & carb.input.KEYBOARD_MODIFIER_FLAG_SHIFT:
-                action()
+
+        def on_click():
+            action()
+            if pressed["shift"]:
                 director.play(camera_scenarios.SCENARIOS[key])
                 status("camera", f"Camera: playing '{key}'")
 
-        button = ui.Button(text, clicked_fn=action, **kwargs)
+        button = ui.Button(
+            text, clicked_fn=on_click, style=CAMERA_BUTTON_STYLE, tooltip=CAMERA_BUTTON_TOOLTIP, **kwargs
+        )
         button.set_mouse_pressed_fn(on_mouse)
         return button
 
@@ -411,7 +421,7 @@ def show(project_root):
                 ("splat", ""),
                 ("collider", "Collider: (current scene)"),
                 ("drive", "Drive: stopped"),
-                ("camera", "Camera: Shift+Right-click = play, Ctrl+Right-click = save view"),
+                ("camera", "Camera: framed buttons - Shift+Click = play, Ctrl+Right-click = save view"),
             ):
                 labels[key] = ui.Label(text, elided_text=True, tooltip=text)
 
