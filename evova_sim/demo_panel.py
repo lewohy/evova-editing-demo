@@ -112,6 +112,7 @@ def show(project_root):
 
     def status(key, text):
         labels[key].text = text
+        labels[key].tooltip = text
 
     def current_stage():
         return omni.usd.get_context().get_stage()
@@ -352,7 +353,7 @@ def show(project_root):
                 ui.Button("Display...", clicked_fn=lambda: display_window.show_window(project_root))
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:
-                progress["label"] = ui.Label("")
+                progress["label"] = ui.Label("", elided_text=True)
                 with ui.ZStack(height=10):
                     ui.Rectangle(style={"background_color": LOADING_TRACK_COLOR})
                     with ui.HStack():
@@ -379,10 +380,14 @@ def show(project_root):
                 camera_button("Start", "start", on_start)
                 ui.Button("Stop", clicked_fn=on_stop)
             ui.Separator()
-            labels["splat"] = ui.Label("")
-            labels["collider"] = ui.Label("Collider: (current scene)")
-            labels["drive"] = ui.Label("Drive: stopped")
-            labels["camera"] = ui.Label("Camera: Shift+Right-click = play, Ctrl+Right-click = save view")
+            # 긴 파일 이름이 들어가면 라벨이 창보다 넓어져 전체 내용이 오른쪽으로 밀리므로, 창 폭에서 잘라 냄
+            for key, text in (
+                ("splat", ""),
+                ("collider", "Collider: (current scene)"),
+                ("drive", "Drive: stopped"),
+                ("camera", "Camera: Shift+Right-click = play, Ctrl+Right-click = save view"),
+            ):
+                labels[key] = ui.Label(text, elided_text=True, tooltip=text)
 
     stream = omni.kit.app.get_app().get_update_event_stream()
     setattr(builtins, PROGRESS_KEY, stream.create_subscription_to_pop(update_progress, name="evova demo progress"))
