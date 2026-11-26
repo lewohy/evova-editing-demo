@@ -11,6 +11,9 @@ Before and After differ only in the input `.ply`.
 - `evova_sim/`: reusable modules for Isaac Sim (for example `splat_collider`: build a collider for any 3DGS splat prim).
   `evova_sim/demo_panel.py` is the demo control panel; `evova_sim/loader.py` reloads every module from disk in dependency order.
   Add new modules to `loader.MODULES` so Reload picks them up.
+  Camera scenarios per panel button live in `scenes/camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
+  Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
+  refer to names registered in `director.scripts` in `demo_panel.py`.
 - `exts/evova.demo/`: thin Isaac Sim extension. On startup it opens `scenes/demo.usda` (if no scene is open) and shows the panel.
   The `EVOVA > Reload` menu reloads `evova_sim` and reshows the panel, so code edits apply without restarting Isaac Sim.
   Keep logic in `evova_sim/`, not in the extension.
