@@ -1,27 +1,35 @@
 # EVOVA Editing Demo — Agent Guide
 
-Demo scenario: on a plain scripted road in Isaac Sim, drive a vehicle into an object (for example a parked car) reconstructed as 3DGS.
-The collider generated from the raw `.ply` is wrong (phantom hits from floaters, pass-through from holes).
-After cleaning the `.ply` in EVOVA and regenerating the collider, the same drive collides at the object's surface.
-Before and After differ only in the input `.ply`.
+The demo has two scenes. Each one shows that a collider generated from a raw 3DGS `.ply` is wrong
+(phantom hits from floaters, pass-through from holes), and that after cleaning the `.ply` in EVOVA and regenerating the collider,
+the same motion meets the object's surface. Before and After differ only in the input `.ply`.
+
+- Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
+- Robot scene: a Franka arm lowers its fingertips onto a 3DGS object and stops where the collider blocks it.
 
 ## Layout
 
 - `isaac/`: scripts that run **inside Isaac Sim** (stage setup, vehicle control, capture).
 - `evova_sim/`: reusable modules for Isaac Sim (for example `splat_collider`: build a collider for any 3DGS splat prim).
-  `evova_sim/demo_panel.py` is the demo control panel; `evova_sim/loader.py` reloads every module from disk in dependency order.
-  Add new modules to `loader.MODULES` so Reload picks them up.
-  Camera scenarios per panel button live in `scenes/camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
+  `evova_sim/scene_panel.py` is the control panel shared by both scenes (3DGS and collider rows, Reset, camera buttons).
+  `evova_sim/drive_scene.py` and `evova_sim/robot_scene.py` define each scene: its scene file, data folder, slot (`Site`),
+  camera scenario set, the `build()` that Reset runs, and the scene's own panel row (`Controls`).
+  `evova_sim/loader.py` reloads every module from disk in dependency order. Add new modules to `loader.MODULES` so Reload picks them up.
+  Camera scenarios per panel button live in `scenes/<scene>_camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
   Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
-  refer to names registered in `director.scripts` in `demo_panel.py`.
-- `exts/evova.demo/`: thin Isaac Sim extension. On startup it opens `scenes/demo.usda` (if no scene is open) and shows the panel.
-  The `EVOVA > Reload` menu reloads `evova_sim` and reshows the panel, so code edits apply without restarting Isaac Sim.
+  refer to names registered in `director.scripts` (`scene_panel.py` and each scene's `Controls.scripts`).
+- `exts/evova.demo/`: thin Isaac Sim extension. On startup it opens `scenes/drive.usda` (if no scene is open) and shows its panel.
+  The `EVOVA` menu opens `Drive Scene Demo` or `Robot Scene Demo` (a missing scene file is built as Reset would and saved).
+  `EVOVA > Reload` reloads `evova_sim` and reshows the panel of the open scene, so code edits apply without restarting Isaac Sim.
   Keep logic in `evova_sim/`, not in the extension.
 - `tools/`: scripts that run **outside Isaac Sim**.
   `tools/launch_isaac.bat` starts Isaac Sim with the extension; it asks for the Isaac Sim folder once and saves it to the
   git-ignored `tools/isaac_path.local.txt` (`-ChangePath` asks again). `.bat`/`.ps1` files stay ASCII with CRLF line endings,
   because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
-- `scenes/`: Isaac Sim scene files (`.usda`).
+- `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`
+  (the Vehicle Wizard output that the drive scene's Reset copies in).
+- `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files and generated
+  `.usdc` and `.align.json` files; `data/assets/` holds other assets such as the vehicle model.
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
 - `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
 
