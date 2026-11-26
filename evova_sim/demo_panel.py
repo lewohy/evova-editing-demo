@@ -28,6 +28,7 @@ from . import (
     display_window,
     gizmo_wires,
     splat_target,
+    target_physics,
     vehicle_drive,
 )
 
@@ -35,6 +36,8 @@ BUILD_DURATION_S = 6.0
 # 주행 속도 기본값. 제어판에서 바꾼 값은 DRIVE_SETTINGS_FILE에 저장되어 다음에 열 때도 쓰임.
 DRIVE_SPEED_KMH = 60.0
 DRIVE_SETTINGS_FILE = os.path.join("scenes", "drive_settings.json")
+# 3DGS 차가 부딪히면 밀리게 할지의 기본값. 제어판에서 바꾼 값도 DRIVE_SETTINGS_FILE에 저장됨.
+MOVABLE_CAR = False
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
 SHOW_COLLIDER_MESH = True
@@ -62,19 +65,32 @@ STATE_KEY = "_evova_demo_state"
 PROGRESS_KEY = "_evova_demo_progress"
 
 
-def load_drive_speed(project_root):
-    """저장해 둔 주행 속도(km/h). 파일이 없거나 값이 잘못되었으면 기본값을 씀."""
+def load_drive_settings(project_root):
+    """저장해 둔 주행 설정. 파일이 없거나 값이 잘못된 항목은 기본값을 씀."""
+    settings = {"speed_kmh": DRIVE_SPEED_KMH, "movable_car": MOVABLE_CAR}
     try:
         with open(os.path.join(project_root, DRIVE_SETTINGS_FILE), encoding="utf-8") as f:
-            speed = float(json.load(f)["speed_kmh"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return DRIVE_SPEED_KMH
-    return speed if speed > 0 else DRIVE_SPEED_KMH
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return settings
+    try:
+        speed = float(saved.get("speed_kmh", DRIVE_SPEED_KMH))
+        settings["speed_kmh"] = speed if speed > 0 else DRIVE_SPEED_KMH
+    except (TypeError, ValueError):
+        pass
+    settings["movable_car"] = bool(saved.get("movable_car", MOVABLE_CAR))
+    return settings
 
 
-def save_drive_speed(project_root, speed_kmh):
+def load_drive_speed(project_root):
+    return load_drive_settings(project_root)["speed_kmh"]
+
+
+def save_drive_setting(project_root, key, value):
+    settings = load_drive_settings(project_root)
+    settings[key] = value
     with open(os.path.join(project_root, DRIVE_SETTINGS_FILE), "w", encoding="utf-8") as f:
-        json.dump({"speed_kmh": speed_kmh}, f, indent=2)
+        json.dump(settings, f, indent=2)
 
 
 def close():
@@ -280,6 +296,7 @@ def show(project_root):
                 return  # 취소됨
             del loads[variant]
             splat_target.show(current_stage(), variant)
+            apply_movable()
             status("splat", splat_label())
             status("collider", "Collider: none (press Build)")
 
@@ -294,6 +311,7 @@ def show(project_root):
         drive["active"] = False
         vehicle_drive.stop_drive(controller)
         splat_target.show(current_stage(), None)
+        apply_movable()
         status("splat", "3DGS: none")
         status("collider", "Collider: none")
 
@@ -359,6 +377,7 @@ def show(project_root):
 
         def done(_path, collider_file):
             build["running"] = False
+            apply_movable()
             status("collider", f"Collider: {method} ({os.path.basename(collider_file)})")
 
         # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
@@ -395,7 +414,15 @@ def show(project_root):
     def on_speed_changed(model):
         # 입력 중에 잠깐 0이 될 수 있으므로 0 이하는 저장만 건너뜀
         if model.as_float > 0:
-            save_drive_speed(project_root, model.as_float)
+            save_drive_setting(project_root, "speed_kmh", model.as_float)
+
+    def apply_movable():
+        target_physics.apply(current_stage(), movable_model.as_bool)
+
+    def on_movable_changed(model):
+        omni.timeline.get_timeline_interface().stop()
+        save_drive_setting(project_root, "movable_car", model.as_bool)
+        apply_movable()
 
     def on_start():
         speed = speed_model.as_float if speed_model.as_float > 0 else load_drive_speed(project_root)
@@ -459,7 +486,8 @@ def show(project_root):
             elif drive["moved"] and c.speed_kmh < DRIVE_STOPPED_KMH:
                 drive["active"] = False
         x = c.position[0] if c.position is not None else 0.0
-        status("drive", f"Drive: {c.speed_kmh:5.1f} / {c.target_kmh:.0f} km/h, x = {x:6.2f} m")
+        impact = " (impact, braking)" if c.impact else ""
+        status("drive", f"Drive: {c.speed_kmh:5.1f} / {c.target_kmh:.0f} km/h, x = {x:6.2f} m{impact}")
 
     controller.add_listener(on_step)
 
@@ -510,6 +538,16 @@ def show(project_root):
                 ui.Label("km/h", width=40)
                 camera_button("Start", "start", on_start)
                 ui.Button("Stop", clicked_fn=on_stop)
+            with ui.HStack(height=22, spacing=6):
+                ui.Spacer(width=70)
+                movable_model = lock(ui.CheckBox(width=20)).model
+                movable_model.set_value(load_drive_settings(project_root)["movable_car"])
+                movable_model.add_value_changed_fn(on_movable_changed)
+                ui.Label(
+                    "Movable 3DGS car (pushed on impact)",
+                    tooltip="On: the 3DGS car and its collider move together as one rigid body when hit.\n"
+                    "Off: the 3DGS car stays fixed, which shows the exact contact point.",
+                )
             ui.Separator()
             # 긴 파일 이름이 들어가면 라벨이 창보다 넓어져 전체 내용이 오른쪽으로 밀리므로, 창 폭에서 잘라 냄
             for key, text in (
@@ -528,5 +566,6 @@ def show(project_root):
     if not splat_target.shown_variant(stage):
         splat_target.show(stage, None)
     prepare("raw", then=lambda: prepare("edited"))
+    apply_movable()
     status("splat", splat_label())
     print("EVOVA Demo panel ready")

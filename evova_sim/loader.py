@@ -16,6 +16,7 @@ MODULES = (
     "splat_collider",
     "collider_animation",
     "splat_target",
+    "target_physics",
     "vehicle_drive",
     "camera_director",
     "camera_scenarios",

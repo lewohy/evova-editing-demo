@@ -36,6 +36,8 @@ COLLIDER_ROOT_PRIM = "Collider"
 COLLIDER_MESH_NAME = "Mesh"
 # 충돌체 파일 구조가 바뀌면 올림 (메시가 같아도 새 파일을 만들도록 해시에 넣음)
 COLLIDER_FORMAT = 2
+# 붙인 충돌체 prim에 만든 방식을 적어 둠 (움직이는 물체로 바꿀 때 충돌 근사 방식을 고르는 데 씀)
+METHOD_KEY = "evova:colliderMethod"
 
 # 6방향 이웃 (축, 부호)
 _FACE_DIRECTIONS = [(axis, sign) for axis in range(3) for sign in (1, -1)]
@@ -321,7 +323,7 @@ def disable_shadows(prim):
     UsdGeom.PrimvarsAPI(prim).CreatePrimvar(display_settings.NO_SHADOW_PRIMVAR, Sdf.ValueTypeNames.Bool).Set(True)
 
 
-def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME, visible=False):
+def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME, visible=False, method=None):
     """계산한 메시를 파일로 쓰고, splat과 같은 부모 아래에 참조로 붙임. 붙인 prim 경로와 파일 경로를 돌려줌."""
     prim = stage.GetPrimAtPath(splat_path)
     source = _splat_source_file(prim)
@@ -333,6 +335,8 @@ def attach_collider(stage, splat_path, mesh, collider_name=DEFAULT_COLLIDER_NAME
     collider_path = prim.GetPath().GetParentPath().AppendChild(collider_name)
     collider = stage.DefinePrim(collider_path)
     collider.SetActive(True)
+    if method:
+        collider.SetCustomDataByKey(METHOD_KEY, method)
     root_dir = os.path.dirname(stage.GetRootLayer().realPath)
     refs = collider.GetReferences()
     refs.ClearReferences()
@@ -368,7 +372,7 @@ def build_splat_collider(
     """splat prim 옆에 충돌체를 바로 만들어 붙임 (과정 애니메이션 없음)."""
     splat_points = collect_splat_points(stage, splat_path, opacity_min)
     mesh = compute_collider_mesh(splat_points, method, voxel_size_m, alpha_m)
-    collider_path, collider_file = attach_collider(stage, splat_path, mesh, collider_name, visible)
+    collider_path, collider_file = attach_collider(stage, splat_path, mesh, collider_name, visible, method)
     return ColliderResult(
         method=method,
         collider_path=collider_path,
