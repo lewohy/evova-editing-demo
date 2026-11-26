@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (68.1756752101962, -5.354606359800079, 3.6757519816131867)
-                double3 target = (59.90590149650653, 1.2072237663923469, 0.20541653394232995)
+                double3 position = (47.60334752443101, 18.390940950683998, 8.613711687621812)
+                double3 target = (51.28348325516538, 11.788526530510712, 5.948242718066918)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -1054,10 +1054,14 @@ def Xform "World"
                 uniform token info:implementationSource = "sourceAsset"
                 uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
                 uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                color3f inputs:diffuse_color_constant = (0.934363, 1, 0)
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
                 color3f inputs:emissive_color = (0.934363, 1, 0)
-                float inputs:emissive_intensity = 1500
+                float inputs:emissive_intensity = 4000
                 bool inputs:enable_emission = 1
+                float inputs:metallic_constant = 0
+                float inputs:reflection_roughness_constant = 1
+                float inputs:specular_level = 0
                 token outputs:out
             }
         }
@@ -1091,14 +1095,15 @@ def Xform "World"
             uniform token[] xformOpOrder = []
 
             def Xform "raw" (
+                delete apiSchemas = ["PhysicsMassAPI", "PhysicsRigidBodyAPI"]
                 customData = {
                     dictionary evova = {
-                        string splatName = "20260518_genesis g80_yonsei garbage_image_li"
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li"
                     }
                 }
             )
             {
-                double3 xformOp:translate = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, -1000)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
 
                 def Xform "Align"
@@ -1110,7 +1115,7 @@ def Xform "World"
                     uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
 
                     def "Splat" (
-                        prepend references = @../data/raw/20260518_genesis g80_yonsei garbage_image_li_splat.usdc@
+                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat.usdc@
                     )
                     {
                         token visibility = "inherited"
@@ -1119,13 +1124,13 @@ def Xform "World"
                     def "Collider" (
                         active = false
                         prepend apiSchemas = ["MaterialBindingAPI"]
-                        prepend references = @../data/raw/20260518_genesis g80_yonsei garbage_image_li_splat_collider_ffdc6193.usdc@
+                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_4b64468c.usdc@
                     )
                     {
                         uniform bool doubleSided = 1
                         rel material:binding = </World/Looks/EvovaCollider>
                         bool primvars:doNotCastShadows = 1
-                        token visibility = "invisible"
+                        token visibility = "inherited"
                         matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
                         uniform token[] xformOpOrder = ["xformOp:transform"]
 
@@ -1145,8 +1150,8 @@ def Xform "World"
                         {
                             rel material:binding = </World/Looks/EvovaColliderWire>
                             bool primvars:doNotCastShadows = 1
-                            token visibility = "invisible"
-                            float[] widths = [0.0121413] (
+                            token visibility = "inherited"
+                            float[] widths = [0.01643932] (
                                 interpolation = "constant"
                             )
                         }
@@ -1159,9 +1164,75 @@ def Xform "World"
                         rel material:binding = </World/Looks/EvovaColliderWire>
                         bool primvars:doNotCastShadows = 1
                         token visibility
-                        float[] widths = [0.0064913044] (
+                        float[] widths = [0.009397366] (
                             interpolation = "constant"
                         )
+                    }
+                }
+            }
+
+            def Xform "edited" (
+                delete apiSchemas = ["PhysicsMassAPI", "PhysicsRigidBodyAPI"]
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_floor_removed"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.66231
+                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
+                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
+                    )
+                    {
+                    }
+
+                    def "Collider" (
+                        active = true
+                        customData = {
+                            dictionary evova = {
+                                string colliderMethod = "alpha"
+                            }
+                        }
+                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_70b59001.usdc@
+                    )
+                    {
+                        token visibility = "inherited"
+                        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                        over "Mesh" (
+                            delete apiSchemas = ["PhysxSDFMeshCollisionAPI"]
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            uniform bool doubleSided = 1
+                            rel material:binding = </World/Looks/EvovaCollider>
+                            uniform token physics:approximation = "none"
+                            bool primvars:doNotCastShadows = 1
+                            token visibility = "invisible"
+                        }
+
+                        over "Wire" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            rel material:binding = </World/Looks/EvovaColliderWire>
+                            bool primvars:doNotCastShadows = 1
+                            float[] widths = [0.01643932] (
+                                interpolation = "constant"
+                            )
+                        }
                     }
                 }
             }
@@ -1294,10 +1365,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (0, 8.881784197001252e-16, -11.112605455067687)
-    float3 xformOp:rotateXYZ = (71.80282, -1.2722219e-14, 51.569)
+    custom uniform vector3d omni:kit:centerOfInterest = (7.105427357601e-15, 1.77635683940025e-15, -8.014985963805549)
+    float3 xformOp:rotateXYZ = (70.57573, -2.862499e-14, -150.86504)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (68.1756752101962, -5.354606359800079, 3.6757519816131867)
+    double3 xformOp:translate = (47.60334752443101, 18.390940950683998, 8.613711687621812)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
