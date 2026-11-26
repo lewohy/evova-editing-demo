@@ -22,6 +22,10 @@ ACCEL_KP = 0.2  # 목표 속도와 1km/h 차이당 페달 값
 ACCEL_KI = 0.1  # 1km/h 차이가 1초 쌓일 때마다 더하는 페달 값
 BRAKE_GAIN = 0.1
 BRAKE_MARGIN_KMH = 2.0
+# 이 시간 안에 이만큼 넘게 갑자기 느려지면 부딪힌 것으로 보고 페달을 떼고 브레이크를 밟음.
+# 그러지 않으면 부딪힌 뒤에도 목표 속도를 맞추려고 계속 밀고 감 (3DGS 차가 움직일 때 끝없이 밀림).
+IMPACT_DROP_KMH = 15.0
+IMPACT_WINDOW_S = 0.25
 # 자동 주행 출발 위치 (도로 시작 쪽). 60km/h까지 올릴 거리를 두기 위함.
 DRIVE_START_POSITION = (-90.0, -1.5, 0.85)
 STEER_SIGN = -1.0  # 조향이 반대로 돌면 1.0으로 바꿈
@@ -74,6 +78,9 @@ class CruiseController:
         self.position = None
         self._prev = None
         self._integral = 0.0
+        self._history = []  # 최근 (시각, 속도). 충돌 감지용.
+        self._time = 0.0
+        self.impact = False
         self._sub = None
         self._listeners = []
 
@@ -93,7 +100,19 @@ class CruiseController:
     def reset_motion(self):
         self._prev = None
         self._integral = 0.0
+        self._history = []
+        self.impact = False
         self.speed_kmh = 0.0
+
+    def _detect_impact(self, dt):
+        self._time += dt
+        self._history.append((self._time, self.speed_kmh))
+        while self._history[0][0] < self._time - IMPACT_WINDOW_S:
+            self._history.pop(0)
+        peak = max(speed for _, speed in self._history)
+        if self.target_kmh > 0.0 and peak - self.speed_kmh > IMPACT_DROP_KMH:
+            self.impact = True
+            self.target_kmh = 0.0
 
     def _attrs(self):
         # 장면을 다시 열면 이전 prim과 속성 핸들이 만료되므로, 매번 현재 장면에서 다시 찾음
@@ -120,6 +139,7 @@ class CruiseController:
         if prev is None:
             return
         self.speed_kmh = math.dist(pos, prev) / dt * 3.6
+        self._detect_impact(dt)
 
         error = self.target_kmh - self.speed_kmh
         if self.target_kmh <= 0.0:
