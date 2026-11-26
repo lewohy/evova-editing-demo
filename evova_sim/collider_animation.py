@@ -193,7 +193,6 @@ class _Animation:
                 self.final_mesh,
                 self.options["collider_name"],
                 self.options["visible"],
-                self.method,
             )
             print(f"Collider attached ({self.method}, faces {self.final_mesh.faces}): {collider_path}")
             on_done = self.options.get("on_done")
