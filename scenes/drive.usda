@@ -21,7 +21,7 @@
             string boundCamera = "/OmniverseKit_Persp"
         }
         dictionary omni_layer = {
-            string authoring_layer = "./demo.usda"
+            string authoring_layer = "./drive.usda"
             dictionary locked = {
             }
             dictionary muteness = {
@@ -40,13 +40,57 @@
 
 def Xform "World"
 {
-    def Xform "Road"
+    def PhysicsScene "PhysicsScene" (
+        prepend apiSchemas = ["NewtonSceneAPI", "PhysxSceneAPI", "PhysxVehicleContextAPI"]
+    )
     {
-        def Cube "Asphalt" (
+        uint physxScene:timeStepsPerSecond = 120
+        uniform token physxVehicleContext:longitudinalAxis = "posX"
+        uniform token physxVehicleContext:updateMode = "velocityChange"
+        uniform token physxVehicleContext:verticalAxis = "posZ"
+    }
+
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 1000
+        float3 xformOp:rotateXYZ = (-45, 0, 30)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+
+    def Xform "GroundPlane"
+    {
+        token visibility = "invisible"
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def Mesh "CollisionMesh"
+        {
+            uniform bool doubleSided = 0
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
+            point3f[] points = [(-25, -25, 0), (25, -25, 0), (25, 25, 0), (-25, 25, 0)]
+            color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                interpolation = "varying"
+            )
+        }
+
+        def Plane "CollisionPlane" (
             prepend apiSchemas = ["PhysicsCollisionAPI"]
         )
         {
-            bool physics:collisionEnabled = 0
+            uniform token axis = "Z"
+            uniform token purpose = "guide"
+        }
+    }
+
+    def Xform "Road"
+    {
+        def Cube "Asphalt"
+        {
             color3f[] primvars:displayColor = [(0.15, 0.15, 0.15)]
             double size = 1
             float3 xformOp:scale = (200, 8, 0.1)
@@ -54,11 +98,8 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
         }
 
-        def Cube "GrassL" (
-            prepend apiSchemas = ["PhysicsCollisionAPI"]
-        )
+        def Cube "GrassL"
         {
-            bool physics:collisionEnabled = 0
             color3f[] primvars:displayColor = [(0.2, 0.4, 0.15)]
             double size = 1
             float3 xformOp:scale = (200, 20, 0.1)
@@ -75,11 +116,8 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
         }
 
-        def Cube "GrassR" (
-            prepend apiSchemas = ["PhysicsCollisionAPI"]
-        )
+        def Cube "GrassR"
         {
-            bool physics:collisionEnabled = 0
             color3f[] primvars:displayColor = [(0.2, 0.4, 0.15)]
             double size = 1
             float3 xformOp:scale = (200, 20, 0.1)
@@ -400,66 +438,6 @@ def Xform "World"
             float3 xformOp:scale = (3, 0.15, 0.002)
             double3 xformOp:translate = (99.5, 0, 0.001)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-    }
-
-    def Cube "Obstacle" (
-        prepend apiSchemas = ["PhysicsCollisionAPI"]
-    )
-    {
-        bool physics:collisionEnabled = 1
-        color3f[] primvars:displayColor = [(0.8, 0.2, 0.2)]
-        double size = 1
-        quatf xformOp:orient = (1, 0, 0, 0)
-        float3 xformOp:scale = (1, 2, 1)
-        double3 xformOp:translate = (100, -2, 0.5)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-    }
-
-    def PhysicsScene "PhysicsScene" (
-        prepend apiSchemas = ["NewtonSceneAPI", "PhysxSceneAPI", "PhysxVehicleContextAPI"]
-    )
-    {
-        uint physxScene:timeStepsPerSecond = 120
-        uniform token physxVehicleContext:longitudinalAxis = "posX"
-        uniform token physxVehicleContext:updateMode = "velocityChange"
-        uniform token physxVehicleContext:verticalAxis = "posZ"
-    }
-
-    def DistantLight "Sun"
-    {
-        float inputs:intensity = 1000
-        float3 xformOp:rotateXYZ = (-45, 0, 30)
-        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
-    }
-
-    def Xform "GroundPlane"
-    {
-        token visibility = "invisible"
-        quatf xformOp:orient = (1, 0, 0, 0)
-        float3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (0, 0, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-        def Mesh "CollisionMesh"
-        {
-            uniform bool doubleSided = 0
-            int[] faceVertexCounts = [4]
-            int[] faceVertexIndices = [0, 1, 2, 3]
-            normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
-            point3f[] points = [(-25, -25, 0), (25, -25, 0), (25, 25, 0), (-25, 25, 0)]
-            color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
-            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
-                interpolation = "varying"
-            )
-        }
-
-        def Plane "CollisionPlane" (
-            prepend apiSchemas = ["PhysicsCollisionAPI"]
-        )
-        {
-            uniform token axis = "Z"
-            uniform token purpose = "guide"
         }
     }
 
@@ -1001,30 +979,31 @@ def Xform "World"
         }
     }
 
-    def "Looks"
+    def Xform "SplatSlot"
     {
-        def Material "EvovaCollider"
-        {
-            token outputs:mdl:displacement.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
-            token outputs:mdl:surface.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
-            token outputs:mdl:volume.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
-            token outputs:surface.connect = </World/Looks/EvovaCollider/Shader.outputs:surface>
+        float3 xformOp:rotateXYZ = (0, 0, 180)
+        double3 xformOp:translate = (60, -1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
-            def Shader "Shader"
-            {
-                uniform token info:implementationSource = "sourceAsset"
-                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
-                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                color3f inputs:diffuse_color_constant = (1, 0.2, 0.8)
-                color3f inputs:emissive_color = (1, 0.2, 0.8)
-                float inputs:emissive_intensity = 300
-                bool inputs:enable_emission = 1
-                bool inputs:enable_opacity = 1
-                float inputs:opacity_constant = 0.25
-                token outputs:out
-            }
+        def Xform "Target"
+        {
         }
 
+        def Cube "Marker" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Looks/EvovaSlotMarker>
+            bool primvars:doNotCastShadows = 1
+            double size = 1
+            float3 xformOp:scale = (5, 2, 1.5)
+            double3 xformOp:translate = (0, 0, 0.75)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def "Looks"
+    {
         def Material "EvovaSlotMarker"
         {
             token outputs:mdl:displacement.connect = </World/Looks/EvovaSlotMarker/Shader.outputs:out>
@@ -1039,6 +1018,27 @@ def Xform "World"
                 color3f inputs:diffuse_color_constant = (0.2, 0.8, 1)
                 bool inputs:enable_opacity = 1
                 float inputs:opacity_constant = 0.15
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaCollider"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaCollider/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                color3f inputs:diffuse_color_constant = (1, 0.2, 0.8)
+                color3f inputs:emissive_color = (1, 0.2, 0.8)
+                float inputs:emissive_intensity = 300
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.25
                 token outputs:out
             }
         }
@@ -1065,206 +1065,6 @@ def Xform "World"
                 token outputs:out
             }
         }
-    }
-
-    def Xform "SplatSlot"
-    {
-        float3 xformOp:rotateXYZ = (0, 0, 180)
-        double3 xformOp:translate = (60, -1.5, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-
-        def Cube "Marker" (
-            prepend apiSchemas = ["MaterialBindingAPI"]
-        )
-        {
-            rel material:binding = </World/Looks/EvovaSlotMarker>
-            bool primvars:doNotCastShadows = 1
-            double size = 1
-            token visibility = "invisible"
-            float3 xformOp:scale = (5, 2, 1.5)
-            double3 xformOp:translate = (0, 0, 0.75)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Xform "Target" (
-            active = true
-        )
-        {
-            token visibility = "inherited"
-            float3 xformOp:scale = (2.3, 2.3, 2.3)
-            uniform token[] xformOpOrder = []
-
-            def Xform "raw" (
-                delete apiSchemas = ["PhysicsMassAPI", "PhysicsRigidBodyAPI"]
-                customData = {
-                    dictionary evova = {
-                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li"
-                    }
-                }
-            )
-            {
-                double3 xformOp:translate = (0, 0, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = -90
-                    float xformOp:rotateZ = -85.66231
-                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
-                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def "Splat" (
-                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat.usdc@
-                    )
-                    {
-                        token visibility = "inherited"
-                    }
-
-                    def "Collider" (
-                        active = true
-                        prepend apiSchemas = ["MaterialBindingAPI"]
-                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_f74b1c7e.usdc@
-                    )
-                    {
-                        uniform bool doubleSided = 1
-                        rel material:binding = </World/Looks/EvovaCollider>
-                        bool primvars:doNotCastShadows = 1
-                        token visibility = "inherited"
-                        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                        uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                        over "Mesh" (
-                            prepend apiSchemas = ["MaterialBindingAPI"]
-                        )
-                        {
-                            uniform bool doubleSided = 1
-                            rel material:binding = </World/Looks/EvovaCollider>
-                            bool primvars:doNotCastShadows = 1
-                            token visibility = "inherited"
-                        }
-
-                        over "Wire" (
-                            prepend apiSchemas = ["MaterialBindingAPI"]
-                        )
-                        {
-                            rel material:binding = </World/Looks/EvovaColliderWire>
-                            bool primvars:doNotCastShadows = 1
-                            token visibility = "inherited"
-                            float[] widths = [0.01643932] (
-                                interpolation = "constant"
-                            )
-                        }
-                    }
-
-                    over "ColliderPreviewWire" (
-                        prepend apiSchemas = ["MaterialBindingAPI"]
-                    )
-                    {
-                        rel material:binding = </World/Looks/EvovaColliderWire>
-                        bool primvars:doNotCastShadows = 1
-                        token visibility
-                        float[] widths = [0.009397366] (
-                            interpolation = "constant"
-                        )
-                    }
-                }
-            }
-
-            def Xform "edited" (
-                delete apiSchemas = ["PhysicsMassAPI", "PhysicsRigidBodyAPI"]
-                customData = {
-                    dictionary evova = {
-                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_floor_removed"
-                    }
-                }
-            )
-            {
-                double3 xformOp:translate = (0, 0, -1000)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = -90
-                    float xformOp:rotateZ = -85.66231
-                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
-                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def "Splat" (
-                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
-                    )
-                    {
-                    }
-
-                    def "Collider" (
-                        active = false
-                        customData = {
-                            dictionary evova = {
-                                string colliderMethod = "alpha"
-                            }
-                        }
-                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_ac88d44c.usdc@
-                    )
-                    {
-                        token visibility = "inherited"
-                        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                        uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                        over "Mesh" (
-                            delete apiSchemas = ["PhysxSDFMeshCollisionAPI"]
-                            prepend apiSchemas = ["MaterialBindingAPI"]
-                        )
-                        {
-                            uniform bool doubleSided = 1
-                            rel material:binding = </World/Looks/EvovaCollider>
-                            uniform token physics:approximation = "none"
-                            bool primvars:doNotCastShadows = 1
-                            token visibility = "invisible"
-                        }
-
-                        over "Wire" (
-                            prepend apiSchemas = ["MaterialBindingAPI"]
-                        )
-                        {
-                            rel material:binding = </World/Looks/EvovaColliderWire>
-                            bool primvars:doNotCastShadows = 1
-                            float[] widths = [0.01643932] (
-                                interpolation = "constant"
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-def Xform "Environment"
-{
-    quatd xformOp:orient = (1, 0, 0, 0)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (0, 0, 0)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-    def DistantLight "defaultLight" (
-        prepend apiSchemas = ["ShapingAPI"]
-    )
-    {
-        float inputs:angle = 1
-        float inputs:exposure = 1.5
-        float inputs:intensity = 3000
-        bool inputs:normalize = 1
-        float inputs:shaping:cone:angle = 180
-        float inputs:shaping:cone:softness
-        float inputs:shaping:focus
-        color3f inputs:shaping:focusTint
-        asset inputs:shaping:ies:file
-        custom int omni:rtx:usdluxVersion = 2505
-        quatd xformOp:orient = (0.6532814824381883, 0.27059805007309856, 0.27059805007309856, 0.6532814824381883)
-        double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (0, 0, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
     }
 }
 
@@ -1445,5 +1245,17 @@ over "OmniverseKit_Top" (
     float3 xformOp:scale = (1, 1, 1)
     double3 xformOp:translate = (0, 0, 5)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+}
+
+def "Environment"
+{
+    def DistantLight "defaultLight"
+    {
+        float inputs:angle = 1
+        float inputs:exposure = 1.5
+        float inputs:intensity = 3000
+        quatd xformOp:orient = (0.6532814824381883, 0.27059805007309856, 0.27059805007309856, 0.6532814824381883)
+        uniform token[] xformOpOrder = ["xformOp:orient"]
+    }
 }
 
