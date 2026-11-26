@@ -1,7 +1,7 @@
 [package]
 title = "EVOVA Demo"
 version = "0.1.0"
-description = "EVOVA 3DGS collider demos: opens the drive scene and shows its control panel on startup."
+description = "EVOVA 3DGS collider demos (drive, robot): opens the drive scene and shows its control panel on startup."
 category = "Simulation"
 keywords = ["evova", "3dgs", "demo"]
 
@@ -13,6 +13,7 @@ keywords = ["evova", "3dgs", "demo"]
 "omni.kit.viewport.utility" = {}
 "omni.kit.converter.gsplat" = {}
 "isaacsim.util.debug_draw" = {}
+"isaacsim.storage.native" = {}
 "omni.kit.window.file" = {}
 
 [[python.module]]

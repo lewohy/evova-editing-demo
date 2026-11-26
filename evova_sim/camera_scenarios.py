@@ -16,7 +16,7 @@ Ctrl + 우클릭하면 그 버튼의 시나리오를 편집 창에서 엶.
 시점(pose)은 {"frame": "slot" | "vehicle" | "world", "eye": [x, y, z], "target": [x, y, z]}이고 frame 기준 값(m)임.
 조건(until)은 {"near_slot": m}(우리 차가 3DGS 자리에서 m 안) 또는 {"vehicle_stopped": 초}(출발 후 초만큼 멈춤).
 함수 이름은 제어판이 등록한 것만 쓸 수 있음 (scene_panel과 장면 모듈의 scripts 참고).
-버튼 목록과 기본 시나리오는 장면 모듈(drive_scene)의 ScenarioSet에 있음.
+버튼 목록과 기본 시나리오는 장면 모듈(drive_scene, robot_scene)의 ScenarioSet에 있음.
 """
 
 import copy

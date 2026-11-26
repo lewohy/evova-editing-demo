@@ -1,7 +1,7 @@
-"""시연 제어판. 장면마다 창 하나를 띄우고, 장면들이 같은 3DGS와 충돌체 줄을 씀.
+"""시연 제어판. 장면(주행, 로봇)마다 창 하나를 띄우고, 두 장면이 같은 3DGS와 충돌체 줄을 씀.
 
-장면 모듈(drive_scene)이 장면 파일, 3DGS 자리(Site), 카메라 시나리오, Reset으로 만드는 장면(build),
-장면 고유의 줄(Controls: 주행)을 정함.
+장면 모듈(drive_scene, robot_scene)이 장면 파일, 3DGS 자리(Site), 카메라 시나리오, Reset으로 만드는 장면(build),
+장면 고유의 줄(Controls: 주행 또는 로봇 팔)을 정함.
 
 3DGS 원본(Raw)이나 편집본(Edited)을 골라 자리(/World/SplatSlot)에 보여주고, 충돌체 생성 애니메이션을 버튼으로 진행함.
 자리를 뷰포트에서 옮기거나 돌리면 3DGS도 그 위치와 방향을 따름.
@@ -32,11 +32,12 @@ from . import (
     display_window,
     drive_scene,
     gizmo_wires,
+    robot_scene,
     splat_target,
     vehicle_drive,
 )
 
-SCENES = {scene.NAME: scene for scene in (drive_scene,)}
+SCENES = {scene.NAME: scene for scene in (drive_scene, robot_scene)}
 DEFAULT_SCENE = drive_scene.NAME
 
 BUILD_DURATION_S = 6.0

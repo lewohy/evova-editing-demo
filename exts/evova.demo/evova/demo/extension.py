@@ -1,7 +1,7 @@
 """EVOVA Demo 확장 기능: 켜질 때 주행 장면을 열고 제어판을 띄움.
 
 실제 기능은 프로젝트의 evova_sim 패키지에 있고, 이 확장 기능은 그걸 불러오는 얇은 실행기임.
-EVOVA 메뉴에서 장면(Drive Scene Demo)을 골라 열고, 코드를 고친 뒤에는 Reload로
+EVOVA 메뉴에서 장면(Drive Scene Demo, Robot Scene Demo)을 골라 열고, 코드를 고친 뒤에는 Reload로
 evova_sim을 새로 불러와 지금 장면의 제어판을 다시 띄움.
 """
 
@@ -33,6 +33,7 @@ class EvovaDemoExtension(omni.ext.IExt):
         self._root = _project_root(ext_id)
         self._menu = [
             MenuItemDescription(name="Drive Scene Demo", onclick_fn=lambda *_: self._open("drive")),
+            MenuItemDescription(name="Robot Scene Demo", onclick_fn=lambda *_: self._open("robot")),
             MenuItemDescription(name="Reload", onclick_fn=self._reload),
         ]
         add_menu_items(self._menu, MENU_NAME)

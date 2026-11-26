@@ -23,6 +23,8 @@ MODULES = (
     "vehicle_look",
     "scene_base",
     "drive_scene",
+    "robot_arm",
+    "robot_scene",
     "scene_panel",
 )
 PACKAGE = "evova_sim"
