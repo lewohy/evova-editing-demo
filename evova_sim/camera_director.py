@@ -1,18 +1,19 @@
 """시연용 카메라 연출 (Unity Cinemachine처럼 스크립트로 카메라를 움직임).
 
 뷰포트 카메라를 프레임마다 직접 움직임. 연출 중에 사용자가 마우스로 뷰포트를 움직이면 바로 멈추고 손으로 넘김.
-시나리오는 Director 메서드가 돌려주는 단계를 yield하는 제너레이터 함수임 (camera_scenarios.py 참고).
+시나리오는 단계(step) 목록이고, 단계 정의는 camera_scenarios.py의 JSON 형식을 따름.
 
 카메라 위치는 기준 좌표계(frame)에 대한 상대값으로 다룸.
 - "world": 장면 좌표
 - "slot": 차량 자리(/World/CarSlot). 자리를 옮기면 같이 따라감
 - "vehicle": 우리 차. 주행 중에는 물리 엔진의 현재 위치와 방향을 씀
+
+시간은 타임라인이 재생 중이면 시뮬레이션 시간, 멈춰 있으면 실제 시간으로 셈.
+주행 장면은 차의 움직임과 맞고, 타임라인을 멈춘 채 하는 Load와 Build의 연출도 진행됨.
 """
 
 import builtins
-import json
 import math
-import os
 from dataclasses import dataclass
 
 import omni.kit.app
@@ -25,11 +26,13 @@ from pxr import Gf, Usd, UsdGeom
 SLOT_PATH = "/World/CarSlot"
 CONTROLLER_KEY = "_evova_cruise_controller"
 DIRECTOR_KEY = "_evova_camera_director"
-SHOTS_FILE = os.path.join("scenes", "camera_shots.json")
+FRAMES = ("slot", "vehicle", "world")
 
 # 사용자가 뷰포트를 움직였다고 볼 카메라 위치 차이 (m)
 USER_TAKEOVER_M = 0.05
 STOPPED_KMH = 0.5
+MOVING_KMH = 5.0
+DEFAULT_APP_DT = 1.0 / 60.0
 
 
 @dataclass
@@ -41,7 +44,11 @@ class Pose:
     target: tuple
 
     def to_dict(self):
-        return {"frame": self.frame, "eye": list(self.eye), "target": list(self.target)}
+        return {
+            "frame": self.frame,
+            "eye": [round(v, 4) for v in self.eye],
+            "target": [round(v, 4) for v in self.target],
+        }
 
     @staticmethod
     def from_dict(d):
@@ -57,6 +64,32 @@ def _lerp(a, b, t):
     return a + (b - a) * t
 
 
+def _hermite(times, points, t):
+    """키프레임 시각(times)과 점(points)을 지나는 매끄러운 곡선 위의 점.
+
+    가운데 키프레임에서는 앞뒤 키프레임 방향으로 지나가고, 처음과 끝에서는 천천히 출발하고 천천히 멈춤.
+    """
+    n = len(points)
+    if n == 1 or t <= times[0]:
+        return points[0]
+    if t >= times[-1]:
+        return points[-1]
+    i = max(k for k in range(n - 1) if times[k] <= t)
+    h = max(times[i + 1] - times[i], 1e-6)
+    u = (t - times[i]) / h
+
+    def tangent(k):
+        if k in (0, n - 1):
+            return points[k] * 0.0
+        return (points[k + 1] - points[k - 1]) / max(times[k + 1] - times[k - 1], 1e-6)
+
+    m0, m1 = tangent(i) * h, tangent(i + 1) * h
+    u2, u3 = u * u, u * u * u
+    return (
+        points[i] * (2 * u3 - 3 * u2 + 1) + m0 * (u3 - 2 * u2 + u) + points[i + 1] * (-2 * u3 + 3 * u2) + m1 * (u3 - u2)
+    )
+
+
 class Director:
     def __init__(self, project_root):
         self.project_root = project_root
@@ -64,7 +97,10 @@ class Director:
         self._step = None
         self._sub = None
         self._last_eye = None
+        self._last_sim_time = None
         self.on_status = None
+        # 시나리오에서 이름으로 부르는 함수들 (이름 → 인자 없는 함수). 제어판이 채움.
+        self.scripts = {}
 
     # --- 좌표계 ---
 
@@ -108,11 +144,19 @@ class Director:
         e, t = inv.Transform(Gf.Vec3d(*eye)), inv.Transform(Gf.Vec3d(*target))
         return Pose(frame, tuple(e), tuple(t))
 
+    def convert(self, pose, frame):
+        """pose를 지금 월드 위치 그대로 다른 기준 좌표계 값으로 바꿈."""
+        return self.to_local(frame, *self.resolve(pose))
+
     # --- 뷰포트 카메라 ---
 
     def camera(self):
         state = ViewportCameraState()
         return Gf.Vec3d(state.position_world), Gf.Vec3d(state.target_world)
+
+    def current_pose(self, frame):
+        """지금 뷰포트 시점을 frame 기준 값으로 돌려줌 (편집 창의 Set from view)."""
+        return self.to_local(frame, *self.camera())
 
     def _set_camera(self, eye, target):
         state = ViewportCameraState()
@@ -120,31 +164,27 @@ class Director:
         state.set_target_world(Gf.Vec3d(target), True)
         self._last_eye = Gf.Vec3d(eye)
 
-    # --- 저장된 시점 ---
-
-    def _shots_path(self):
-        return os.path.join(self.project_root, SHOTS_FILE)
-
-    def load_shots(self):
-        path = self._shots_path()
-        if not os.path.exists(path):
-            return {}
-        with open(path, encoding="utf-8") as f:
-            return {k: Pose.from_dict(v) for k, v in json.load(f).items()}
-
-    def save_shot(self, key, frame="slot"):
-        """지금 뷰포트 시점을 frame 기준으로 저장함."""
-        shots = self.load_shots()
-        eye, target = self.camera()
-        shots[key] = self.to_local(frame, eye, target)
-        with open(self._shots_path(), "w", encoding="utf-8") as f:
-            json.dump({k: v.to_dict() for k, v in sorted(shots.items())}, f, indent=2)
-        return shots[key]
-
-    def shot(self, key, default=None):
-        return self.load_shots().get(key, default)
+    def go_to(self, pose):
+        """연출 없이 바로 pose로 옮김 (편집 창의 Go to)."""
+        self.stop()
+        eye, target = self.resolve(pose)
+        self._set_camera(eye, target)
 
     # --- 재생 ---
+
+    @property
+    def playing(self):
+        return self._sub is not None
+
+    def play_spec(self, spec):
+        """JSON 형식 시나리오({"steps": [...]})를 재생함. 이전 연출은 멈춤."""
+        steps = list(spec.get("steps", []))
+
+        def scenario(_director):
+            for step in steps:
+                yield self.build_step(step)
+
+        self.play(scenario)
 
     def play(self, scenario):
         """scenario(director) 제너레이터를 재생함. 이전 연출은 멈춤."""
@@ -152,12 +192,9 @@ class Director:
         self._steps = scenario(self)
         self._step = None
         self._last_eye = None
+        self._last_sim_time = None
         stream = omni.kit.app.get_app().get_update_event_stream()
         self._sub = stream.create_subscription_to_pop(self._on_update, name="evova camera director")
-
-    @property
-    def playing(self):
-        return self._sub is not None
 
     def stop(self, reason=None):
         if self._sub:
@@ -168,8 +205,35 @@ class Director:
         if reason and self.on_status:
             self.on_status(reason)
 
+    def call(self, name):
+        """시나리오에 적힌 이름의 함수를 부름. 없는 이름이거나 실패하면 상태 줄에 알림."""
+        if not name:
+            return
+        fn = self.scripts.get(name)
+        if fn is None:
+            if self.on_status:
+                self.on_status(f"Camera: unknown script '{name}'")
+            return
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 — 연출은 계속하고 실패만 알림
+            if self.on_status:
+                self.on_status(f"Camera: script '{name}' failed ({exc})")
+
+    def _step_dt(self, event):
+        timeline = omni.timeline.get_timeline_interface()
+        if not timeline.is_playing():
+            self._last_sim_time = None
+            return event.payload.get("dt", DEFAULT_APP_DT)
+        now = timeline.get_current_time()
+        last, self._last_sim_time = self._last_sim_time, now
+        # 재생을 막 시작했거나 처음으로 되감기면 이번 프레임은 시간이 흐르지 않은 것으로 봄
+        if last is None or now < last:
+            return 0.0
+        return now - last
+
     def _on_update(self, event):
-        dt = event.payload.get("dt", 1.0 / 60.0)
+        dt = self._step_dt(event)
         # 마지막으로 놓은 위치에서 벗어났으면 사용자가 뷰포트를 움직인 것으로 보고 손으로 넘김
         if self._last_eye is not None and (self.camera()[0] - self._last_eye).GetLength() > USER_TAKEOVER_M:
             self.stop("Camera: manual")
@@ -182,29 +246,46 @@ class Director:
                     self.stop("Camera: done")
                     return
                 self._step.begin(self)
+                if not self.playing:
+                    return  # 단계 시작 때 부른 함수가 연출을 멈춤
             if self._step.update(self, dt):
                 self._step = None
+                dt = 0.0
                 continue
             return
 
-    # --- 시나리오에서 쓰는 단계 ---
+    # --- 단계 ---
 
-    def move_to(self, pose, seconds=1.0):
-        """pose(Pose 또는 저장된 시점 이름)로 부드럽게 이동함. 대상이 움직여도 따라감."""
-        if isinstance(pose, str):
-            pose = self.shot(pose)
-        return _MoveTo(pose, seconds) if pose else _Wait(seconds=0.0)
+    def build_step(self, spec):
+        """JSON 단계 정의를 실행할 단계 객체로 만듦."""
+        kind = spec["type"]
+        call = spec.get("call")
+        if kind == "move":
+            step = _MoveTo(Pose.from_dict(spec["pose"]), spec.get("seconds", 1.0))
+        elif kind == "keyframes":
+            keys = [(k["time"], Pose.from_dict(k["pose"]), k.get("call")) for k in spec.get("keys", [])]
+            step = _Keyframes(keys)
+        elif kind == "follow":
+            until = self.condition(spec.get("until"))
+            step = _Follow(Pose.from_dict(spec["pose"]), spec.get("smooth", 0.3), until)
+        elif kind == "wait":
+            step = _Wait(spec.get("seconds"), self.condition(spec.get("until")))
+        elif kind == "orbit":
+            step = _Orbit(spec["frame"], spec["center"], spec.get("degrees", 30.0), spec.get("seconds", 4.0))
+        else:
+            raise ValueError(f"Unknown step type {kind!r}")
+        return _WithCall(step, call) if call else step
 
-    def follow(self, frame="vehicle", eye=(-8.0, 0.0, 3.0), target=(6.0, 0.0, 0.5), smooth=0.3, until=None):
-        """frame을 따라감. smooth는 따라붙는 데 걸리는 시간 상수(초)이고 클수록 느긋함."""
-        return _Follow(Pose(frame, eye, target), smooth, until)
-
-    def wait(self, seconds=None, until=None):
-        return _Wait(seconds, until)
-
-    def orbit(self, frame="slot", center=(0.0, 0.0, 0.7), degrees=30.0, seconds=4.0):
-        """frame 기준 center를 중심으로 지금 카메라를 수직축 둘레로 돌림."""
-        return _Orbit(frame, center, degrees, seconds)
+    def condition(self, spec):
+        """{"near_slot": m} 또는 {"vehicle_stopped": s} 조건을 함수로 만듦. 없으면 None."""
+        if not spec:
+            return None
+        (name, value), *_ = spec.items()
+        if name == "near_slot":
+            return self.near_slot(value)
+        if name == "vehicle_stopped":
+            return self.vehicle_stopped(value)
+        raise ValueError(f"Unknown condition {name!r}")
 
     # --- 조건 ---
 
@@ -226,7 +307,7 @@ class Director:
             if controller is None:
                 return True
             speed = controller.speed_kmh
-            if speed > 5.0:
+            if speed > MOVING_KMH:
                 state["moved"] = True
             if not state["moved"] or speed > STOPPED_KMH:
                 state["since"] = None
@@ -236,6 +317,20 @@ class Director:
             return now - state["since"] >= seconds
 
         return cond
+
+
+class _WithCall:
+    """단계를 시작할 때 이름의 함수를 먼저 부름."""
+
+    def __init__(self, step, call):
+        self.step, self.call = step, call
+
+    def begin(self, d):
+        d.call(self.call)
+        self.step.begin(d)
+
+    def update(self, d, dt):
+        return self.step.update(d, dt)
 
 
 class _MoveTo:
@@ -252,6 +347,41 @@ class _MoveTo:
         eye, target = d.resolve(self.pose)
         d._set_camera(_lerp(self.from_eye, eye, k), _lerp(self.from_target, target, k))
         return self.t >= self.seconds
+
+
+class _Keyframes:
+    """시각별 키프레임을 매끄러운 곡선으로 이어서 움직임. 키프레임에 적힌 함수는 그 시각을 지날 때 한 번 부름.
+
+    첫 키프레임이 0초보다 뒤면 지금 카메라 위치에서 출발함.
+    키프레임마다 기준 좌표계가 달라도 되고, 기준(예: 우리 차)이 움직이면 곡선도 같이 따라감.
+    """
+
+    def __init__(self, keys):
+        self.keys = sorted(keys, key=lambda k: k[0])
+
+    def begin(self, d):
+        self.t = 0.0
+        self.fired = set()
+        self.start = None
+        if not self.keys or self.keys[0][0] > 0.0:
+            eye, target = d.camera()
+            self.start = Pose("world", tuple(eye), tuple(target))
+
+    def update(self, d, dt):
+        self.t += dt
+        for i, (time, _pose, call) in enumerate(self.keys):
+            if call and i not in self.fired and self.t >= time:
+                self.fired.add(i)
+                d.call(call)
+        if not self.keys:
+            return True
+        keys = ([(0.0, self.start, None)] if self.start else []) + self.keys
+        times = [k[0] for k in keys]
+        resolved = [d.resolve(k[1]) for k in keys]
+        eye = _hermite(times, [r[0] for r in resolved], self.t)
+        target = _hermite(times, [r[1] for r in resolved], self.t)
+        d._set_camera(eye, target)
+        return self.t >= times[-1]
 
 
 class _Follow:

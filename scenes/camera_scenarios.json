@@ -1,0 +1,114 @@
+{
+  "reset": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [30.0, -22.0, 12.0],
+          "target": [0.0, 0.0, 0.5]
+        },
+        "seconds": 1.5
+      }
+    ]
+  },
+  "load_raw": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [9.0, -7.0, 3.5],
+          "target": [0.0, 0.0, 0.7]
+        },
+        "seconds": 1.2
+      }
+    ]
+  },
+  "load_edited": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [9.0, -7.0, 3.5],
+          "target": [0.0, 0.0, 0.7]
+        },
+        "seconds": 1.2
+      }
+    ]
+  },
+  "build": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [7.0, -5.0, 2.5],
+          "target": [1.0, 0.0, 0.7]
+        },
+        "seconds": 1.2
+      }
+    ]
+  },
+  "toggle": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [7.0, -5.0, 2.5],
+          "target": [1.0, 0.0, 0.7]
+        },
+        "seconds": 0.8
+      }
+    ]
+  },
+  "start": {
+    "steps": [
+      {
+        "type": "move",
+        "pose": {
+          "frame": "vehicle",
+          "eye": [-9.0, 0.0, 3.5],
+          "target": [8.0, 0.0, 0.5]
+        },
+        "seconds": 1.0
+      },
+      {
+        "type": "follow",
+        "pose": {
+          "frame": "vehicle",
+          "eye": [-9.0, 0.0, 3.5],
+          "target": [8.0, 0.0, 0.5]
+        },
+        "smooth": 0.35,
+        "until": {
+          "near_slot": 25.0
+        }
+      },
+      {
+        "type": "move",
+        "pose": {
+          "frame": "slot",
+          "eye": [5.0, -9.0, 2.0],
+          "target": [4.0, 0.0, 0.7]
+        },
+        "seconds": 1.0
+      },
+      {
+        "type": "wait",
+        "until": {
+          "vehicle_stopped": 1.0
+        }
+      },
+      {
+        "type": "orbit",
+        "frame": "slot",
+        "center": [4.0, 0.0, 0.7],
+        "degrees": 35.0,
+        "seconds": 5.0
+      }
+    ]
+  }
+}

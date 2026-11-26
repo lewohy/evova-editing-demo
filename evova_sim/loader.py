@@ -19,6 +19,7 @@ MODULES = (
     "vehicle_drive",
     "camera_director",
     "camera_scenarios",
+    "camera_editor",
     "vehicle_look",
     "demo_panel",
 )

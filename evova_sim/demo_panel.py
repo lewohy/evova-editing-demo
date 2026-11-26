@@ -22,6 +22,7 @@ from pxr import UsdGeom
 
 from . import (
     camera_director,
+    camera_editor,
     camera_scenarios,
     collider_animation,
     display_settings,
@@ -55,7 +56,7 @@ DRIVE_STOPPED_KMH = 0.5
 DRIVE_START_TIMEOUT_S = 10.0
 # 카메라 시나리오가 있는 버튼은 은은한 테두리로 구분함 (색은 ABGR, 앞 두 자리가 불투명도)
 CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_radius": 3}
-CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with camera scenario\nCtrl+Right-click: save current view as its shot"
+CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with its camera scenario\nCtrl+Right-click: edit its camera scenario"
 
 WINDOW_KEY = "_evova_demo_window"
 STATE_KEY = "_evova_demo_state"
@@ -79,7 +80,7 @@ def save_drive_speed(project_root, speed_kmh):
 
 def close():
     """제어판과 제어판이 띄운 것들(주행 제어, 속도 표시, 기즈모 선, 카메라 연출, 표시 설정 창)을 정리함."""
-    for key in (WINDOW_KEY, display_window.WINDOW_KEY):
+    for key in (WINDOW_KEY, display_window.WINDOW_KEY, camera_editor.WINDOW_KEY):
         window = getattr(builtins, key, None)
         if window:
             window.destroy()
@@ -413,8 +414,31 @@ def show(project_root):
 
     director.on_status = lambda text: status("camera", text)
 
+    def set_collider_visible(visible):
+        shown = splat_target.shown_variant(current_stage())
+        prim = current_stage().GetPrimAtPath(splat_target.collider_path(shown)) if shown else None
+        if prim and prim.IsActive():
+            img = UsdGeom.Imageable(prim)
+            img.MakeVisible() if visible else img.MakeInvisible()
+
+    def stop_drive_only():
+        # on_stop은 카메라 연출까지 멈추므로, 시나리오 안에서는 주행만 멈춤
+        drive["active"] = False
+        vehicle_drive.stop_drive(controller)
+
+    # 카메라 시나리오에서 이름으로 부르는 함수들 (키프레임이나 단계의 "call")
+    director.scripts = {
+        "show_collider": lambda: set_collider_visible(True),
+        "hide_collider": lambda: set_collider_visible(False),
+        "toggle_collider": on_toggle_collider,
+        "start_drive": on_start,
+        "stop_drive": stop_drive_only,
+        "pause_timeline": lambda: omni.timeline.get_timeline_interface().pause(),
+        "resume_timeline": lambda: omni.timeline.get_timeline_interface().play(),
+    }
+
     def camera_button(text, key, action, **kwargs):
-        """클릭은 기능만, Shift + 클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 지금 시점을 저장함."""
+        """클릭은 기능만, Shift + 클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 그 시나리오를 편집 창에서 엶."""
         # clicked_fn은 보조 키를 모르므로, 누를 때 Shift 여부를 기억해 두고 클릭 때 씀
         pressed = {"shift": False}
 
@@ -422,9 +446,8 @@ def show(project_root):
             if button == LEFT_MOUSE_BUTTON:
                 pressed["shift"] = bool(modifier & carb.input.KEYBOARD_MODIFIER_FLAG_SHIFT)
             elif button == RIGHT_MOUSE_BUTTON and modifier & carb.input.KEYBOARD_MODIFIER_FLAG_CONTROL:
-                frame = camera_scenarios.SHOT_FRAMES.get(key, "slot")
-                director.save_shot(key, frame)
-                status("camera", f"Camera: saved '{key}' ({frame})")
+                camera_editor.show_window(project_root, key)
+                status("camera", f"Camera: editing '{key}'")
 
         def on_click():
             # 다른 작업이 진행 중이면 무시함 (버튼도 꺼져 있음). 같은 버튼이면 이전 작업을 취소하고 다시 함.
@@ -434,7 +457,7 @@ def show(project_root):
             cancel_task()
             running = action()
             if shift:
-                director.play(camera_scenarios.SCENARIOS[key])
+                director.play_spec(camera_scenarios.load(project_root)[key])
                 status("camera", f"Camera: playing '{key}'")
             if running or shift:
                 begin_task(key, running)
@@ -516,7 +539,7 @@ def show(project_root):
                 ("splat", ""),
                 ("collider", "Collider: (current scene)"),
                 ("drive", "Drive: stopped"),
-                ("camera", "Camera: framed buttons - Shift+Click = play, Ctrl+Right-click = save view"),
+                ("camera", "Camera: framed buttons - Shift+Click = play, Ctrl+Right-click = edit"),
             ):
                 labels[key] = ui.Label(text, elided_text=True, tooltip=text)
 
