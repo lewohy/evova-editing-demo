@@ -30,6 +30,10 @@ the same motion meets the object's surface. Before and After differ only in the 
   (the Vehicle Wizard output that the drive scene's Reset copies in).
 - `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files and generated
   `.usdc` and `.align.json` files; `data/assets/` holds other assets such as the vehicle model.
+- `services/gss/`: git submodule [lewohy/gss](https://github.com/lewohy/gss), a GPU server that reconstructs 3DGS from photos or video
+  (camera alignment and training) and returns `.ply`, `.usd`, `.usdz` and COLMAP results. Its Docker image, compose file and
+  server code live in that repo; this repo only talks to it over HTTP. Run `git submodule update --init` after cloning.
+  Commit changes inside the submodule to its own repo, then commit the new submodule pointer here.
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
 - `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
 
@@ -75,7 +79,7 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 - Lint: `uv run ruff check`
 - Format: `uv run ruff format --check` (apply with `uv run ruff format`)
-- Ruff skips the vendored `.claude/skills/` and `.isaac-ref/`.
+- Ruff skips the vendored `.claude/skills/` and `.isaac-ref/`, and the `services/` submodules (they follow their own repo rules).
 
 ## Commits
 
