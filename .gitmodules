@@ -1,0 +1,3 @@
+[submodule "services/gss"]
+	path = services/gss
+	url = https://github.com/lewohy/gss.git
