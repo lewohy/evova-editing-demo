@@ -229,7 +229,8 @@ def shown_variant(stage):
     for variant in VARIANTS:
         prim = stage.GetPrimAtPath(variant_root(variant))
         if prim and loaded_name(stage, variant):
-            translate = UsdGeom.XformCommonAPI(prim).GetXformVectors(Usd.TimeCode.Default())[0]
+            # PhysX가 orient를 덧붙이면 XformCommonAPI로는 못 읽으므로 속성을 직접 읽음 (_set_translate 참고)
+            translate = prim.GetAttribute("xformOp:translate").Get() or (0.0, 0.0, 0.0)
             if abs(translate[2] - PARK_OFFSET[2]) > 1.0:
                 return variant
     return None
@@ -242,6 +243,21 @@ def deactivate_colliders(stage):
             prim.SetActive(False)
 
 
+def _set_translate(prim, offset):
+    """prim의 translate 값만 바꿈.
+
+    움직이는 3DGS 차(target_physics)를 재생하면 PhysX가 orient 변환을 덧붙이는데,
+    XformCommonAPI는 orient가 있는 prim을 다루지 못하고 조용히 실패해서 translate 속성을 직접 씀.
+    """
+    xformable = UsdGeom.Xformable(prim)
+    for op in xformable.GetOrderedXformOps():
+        if op.GetOpName() == "xformOp:translate":
+            value = op.Get()
+            op.Set(type(value)(*offset) if value is not None else Gf.Vec3d(*offset))
+            return
+    xformable.AddTranslateOp().Set(Gf.Vec3d(*offset))
+
+
 def show(stage, variant):
     """variant를 자리로 올리고 나머지는 땅 아래로 치움. None이면 모두 치우고 자리 상자를 보임.
 
@@ -251,8 +267,7 @@ def show(stage, variant):
     for v in VARIANTS:
         prim = stage.GetPrimAtPath(variant_root(v))
         if prim:
-            offset = (0.0, 0.0, 0.0) if v == variant else PARK_OFFSET
-            UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(*offset))
+            _set_translate(prim, (0.0, 0.0, 0.0) if v == variant else PARK_OFFSET)
     marker = UsdGeom.Imageable(stage.GetPrimAtPath(MARKER_PATH))
     if variant:
         marker.MakeInvisible()
