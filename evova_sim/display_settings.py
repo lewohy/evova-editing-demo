@@ -15,7 +15,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 SETTINGS_FILE = os.path.join("scenes", "display_settings.json")
 CURRENT_KEY = "_evova_display_settings"
 WIRE_NAME = "Wire"
-SEARCH_ROOT = "/World/CarSlot"
+SEARCH_ROOT = "/World/SplatSlot"
 
 FILL_MATERIAL_PATH = "/World/Looks/EvovaCollider"
 WIRE_MATERIAL_PATH = "/World/Looks/EvovaColliderWire"

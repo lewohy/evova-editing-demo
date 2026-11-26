@@ -1,0 +1,548 @@
+#usda 1.0
+(
+    doc = """Vehicle Wizard output for the drive scene. Reset in Drive Scene Demo copies these prims into the scene (scene_base.copy_template)."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Scope "WizardSharedVehicleData"
+    {
+        def Material "VehicleGroundMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI", "PhysxMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.7
+            float physics:restitution = 0
+            float physics:staticFriction = 0.9
+        }
+
+        def PhysxVehicleTireFrictionTable "SummerTireFrictionTable"
+        {
+            float[] frictionValues = [0.75]
+            prepend rel groundMaterials = </World/WizardSharedVehicleData/VehicleGroundMaterial>
+        }
+
+        def PhysicsCollisionGroup "VehicleChassisCollisionGroup"
+        {
+            prepend rel collection:colliders:includes = </World/WizardVehicle1/Vehicle/ChassisCollision>
+            prepend rel physics:filteredGroups = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
+        }
+
+        def PhysicsCollisionGroup "VehicleWheelCollisionGroup"
+        {
+            prepend rel physics:filteredGroups = [
+                </World/WizardSharedVehicleData/VehicleWheelCollisionGroup>,
+                </World/WizardSharedVehicleData/VehicleGroundQueryGroup>,
+            ]
+        }
+
+        def PhysicsCollisionGroup "VehicleGroundQueryGroup"
+        {
+            prepend rel physics:filteredGroups = [
+                </World/WizardSharedVehicleData/VehicleChassisCollisionGroup>,
+                </World/WizardSharedVehicleData/VehicleWheelCollisionGroup>,
+            ]
+        }
+
+        def PhysicsCollisionGroup "GroundSurfaceCollisionGroup"
+        {
+            prepend rel physics:filteredGroups = [
+                </World/WizardSharedVehicleData/GroundSurfaceCollisionGroup>,
+                </World/WizardSharedVehicleData/VehicleWheelCollisionGroup>,
+            ]
+        }
+    }
+
+    def Scope "WizardVehicle1"
+    {
+        def Xform "Vehicle" (
+            prepend apiSchemas = ["PhysxVehicleDriveStandardAPI", "PhysxVehicleEngineAPI", "PhysxVehicleGearsAPI", "PhysxVehicleAutoGearBoxAPI", "PhysxVehicleClutchAPI", "PhysxVehicleBrakesAPI:brakes0", "PhysxVehicleSteeringAPI", "PhysxVehicleMultiWheelDifferentialAPI", "PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysxRigidBodyAPI", "PhysxVehicleAPI", "PhysxVehicleControllerAPI"]
+            customData = {
+                dictionary physxVehicle = {
+                    bool referenceFrameIsCenterOfMass = 0
+                }
+            }
+        )
+        {
+            vector3f physics:angularVelocity = (0, 0, 0)
+            point3f physics:centerOfMass = (0, 0, -0.4)
+            float3 physics:diagonalInertia = (750, 2550, 3000)
+            float physics:mass = 1800
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            vector3f physics:velocity = (0, 0, 0)
+            bool physxRigidBody:disableGravity = 1
+            float physxRigidBody:sleepThreshold = 0.005
+            float physxRigidBody:stabilizationThreshold = 0.001
+            int physxVehicle:highForwardSpeedSubStepCount = 1
+            int physxVehicle:lowForwardSpeedSubStepCount = 3
+            float physxVehicle:minActiveLongitudinalSlipDenominator = 0.1
+            float physxVehicle:minLateralSlipDenominator = 1
+            float physxVehicle:minPassiveLongitudinalSlipDenominator = 4
+            float physxVehicle:subStepThresholdLongitudinalSpeed = 5
+            uniform token physxVehicle:suspensionLineQueryType = "raycast"
+            bool physxVehicle:vehicleEnabled = 1
+            float[] physxVehicleAutoGearBox:downRatios = [0.5, 0.5, 0.5, 0.5]
+            float physxVehicleAutoGearBox:latency = 2
+            float[] physxVehicleAutoGearBox:upRatios = [0.7, 0.7, 0.7, 0.7]
+            float physxVehicleBrakes:brakes0:maxBrakeTorque = 3600
+            float physxVehicleClutch:strength = 10
+            float physxVehicleController:accelerator = 0
+            float physxVehicleController:brake0 = 0
+            float physxVehicleController:brake1 = 0
+            float physxVehicleController:steer = 0
+            int physxVehicleController:targetGear = 255
+            float physxVehicleEngine:dampingRateFullThrottle = 0.15
+            float physxVehicleEngine:dampingRateZeroThrottleClutchDisengaged = 0.35
+            float physxVehicleEngine:dampingRateZeroThrottleClutchEngaged = 2
+            float physxVehicleEngine:maxRotationSpeed = 600
+            float physxVehicleEngine:moi = 1
+            float physxVehicleEngine:peakTorque = 500
+            float2[] physxVehicleEngine:torqueCurve = [(0, 0.8), (0.33, 1), (1, 0.8)]
+            float[] physxVehicleGears:ratios = [-5, 5, 3.3437016, 2.236068, 1.4953488, 1]
+            float physxVehicleGears:ratioScale = 4
+            float physxVehicleGears:switchTime = 0.5
+            float[] physxVehicleMultiWheelDifferential:averageWheelSpeedRatios = [0.5, 0.5]
+            float[] physxVehicleMultiWheelDifferential:torqueRatios = [0.5, 0.5]
+            int[] physxVehicleMultiWheelDifferential:wheels = [0, 1]
+            float[] physxVehicleSteering:angleMultipliers = [1, 1]
+            float physxVehicleSteering:maxSteerAngle = 0.5235988
+            int[] physxVehicleSteering:wheels = [0, 1]
+            quatf xformOp:orient = (1, 0, 0, 0)
+            float3 xformOp:scale = (1, 1, 1)
+            float3 xformOp:translate = (-90, -1.5, 0.85)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Xform "LeftWheel1References" (
+                prepend apiSchemas = ["PhysxVehicleWheelAttachmentAPI", "PhysxVehicleSuspensionAPI", "PhysxVehicleTireAPI", "PhysxVehicleWheelAPI"]
+            )
+            {
+                float physxVehicleSuspension:springDamperRate = 2021.5256
+                float physxVehicleSuspension:springStrength = 25225.715
+                float physxVehicleSuspension:travelDistance = 0.35
+                float physxVehicleTire:camberStiffness = 0
+                prepend rel physxVehicleTire:frictionTable = </World/WizardSharedVehicleData/SummerTireFrictionTable>
+                float2[] physxVehicleTire:frictionVsSlipGraph = [(0, 1), (0.1, 1), (1, 1)]
+                float2 physxVehicleTire:lateralStiffnessGraph = (2, 75046.5)
+                float physxVehicleTire:longitudinalStiffness = 4905
+                float physxVehicleWheel:dampingRate = 0.25
+                float physxVehicleWheel:mass = 20
+                float physxVehicleWheel:moi = 1.225
+                float physxVehicleWheel:radius = 0.35
+                float physxVehicleWheel:width = 0.15
+                prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
+                int physxVehicleWheelAttachment:index = 0
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.4578376, 0.81704724, -0.325)
+                vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
+                quatf xformOp:orient = (1, 0, 0, 0)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (1.4578376, 0.81704724, -0.5)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Cylinder "Render"
+                {
+                    uniform token axis = "Y"
+                    float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
+                    double height = 0.15
+                    double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (0.9735524383080849, 0, 0.2284636595132613, -0.00007839764832313257)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (-0.8170472323196472, -0.3321826912593242, -1.5751322211895622)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "RightWheel1References" (
+                prepend apiSchemas = ["PhysxVehicleWheelAttachmentAPI", "PhysxVehicleSuspensionAPI", "PhysxVehicleTireAPI", "PhysxVehicleWheelAPI"]
+            )
+            {
+                float physxVehicleSuspension:springDamperRate = 2021.5256
+                float physxVehicleSuspension:springStrength = 25225.715
+                float physxVehicleSuspension:travelDistance = 0.35
+                float physxVehicleTire:camberStiffness = 0
+                prepend rel physxVehicleTire:frictionTable = </World/WizardSharedVehicleData/SummerTireFrictionTable>
+                float2[] physxVehicleTire:frictionVsSlipGraph = [(0, 1), (0.1, 1), (1, 1)]
+                float2 physxVehicleTire:lateralStiffnessGraph = (2, 75046.5)
+                float physxVehicleTire:longitudinalStiffness = 4905
+                float physxVehicleWheel:dampingRate = 0.25
+                float physxVehicleWheel:mass = 20
+                float physxVehicleWheel:moi = 1.225
+                float physxVehicleWheel:radius = 0.35
+                float physxVehicleWheel:width = 0.15
+                prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
+                int physxVehicleWheelAttachment:index = 1
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (1.4578406, -0.81403804, -0.325)
+                vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
+                quatf xformOp:orient = (1, 0, 0, 0)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (1.4578406, -0.81403804, -0.5)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Cylinder "Render"
+                {
+                    uniform token axis = "Y"
+                    float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
+                    double height = 0.15
+                    double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (0.9735524378367034, 0, 0.22846366152194197, -0.00007839769893107927)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (0.814038022938733, -0.3321825337424346, -1.5751351968596037)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "LeftWheel2References" (
+                prepend apiSchemas = ["PhysxVehicleWheelAttachmentAPI", "PhysxVehicleSuspensionAPI", "PhysxVehicleTireAPI", "PhysxVehicleWheelAPI"]
+            )
+            {
+                float physxVehicleSuspension:springDamperRate = 2021.5256
+                float physxVehicleSuspension:springStrength = 25225.715
+                float physxVehicleSuspension:travelDistance = 0.35
+                float physxVehicleTire:camberStiffness = 0
+                prepend rel physxVehicleTire:frictionTable = </World/WizardSharedVehicleData/SummerTireFrictionTable>
+                float2[] physxVehicleTire:frictionVsSlipGraph = [(0, 1), (0.1, 1), (1, 1)]
+                float2 physxVehicleTire:lateralStiffnessGraph = (2, 75046.5)
+                float physxVehicleTire:longitudinalStiffness = 4905
+                float physxVehicleWheel:dampingRate = 0.25
+                float physxVehicleWheel:mass = 20
+                float physxVehicleWheel:moi = 1.225
+                float physxVehicleWheel:radius = 0.35
+                float physxVehicleWheel:width = 0.15
+                prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
+                int physxVehicleWheelAttachment:index = 2
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.4578376, 0.8170472, -0.325)
+                vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
+                quatf xformOp:orient = (1, 0, 0, 0)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (-1.4578376, 0.8170472, -0.5)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Cylinder "Render"
+                {
+                    uniform token axis = "Y"
+                    float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
+                    double height = 0.15
+                    double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (-0.8170471787452698, -0.3311828828870883, 1.340542842374023)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "RightWheel2References" (
+                prepend apiSchemas = ["PhysxVehicleWheelAttachmentAPI", "PhysxVehicleSuspensionAPI", "PhysxVehicleTireAPI", "PhysxVehicleWheelAPI"]
+            )
+            {
+                float physxVehicleSuspension:springDamperRate = 2021.5256
+                float physxVehicleSuspension:springStrength = 25225.715
+                float physxVehicleSuspension:travelDistance = 0.35
+                float physxVehicleTire:camberStiffness = 0
+                prepend rel physxVehicleTire:frictionTable = </World/WizardSharedVehicleData/SummerTireFrictionTable>
+                float2[] physxVehicleTire:frictionVsSlipGraph = [(0, 1), (0.1, 1), (1, 1)]
+                float2 physxVehicleTire:lateralStiffnessGraph = (2, 75046.5)
+                float physxVehicleTire:longitudinalStiffness = 4905
+                float physxVehicleWheel:dampingRate = 0.25
+                float physxVehicleWheel:mass = 20
+                float physxVehicleWheel:moi = 1.225
+                float physxVehicleWheel:radius = 0.35
+                float physxVehicleWheel:width = 0.15
+                prepend rel physxVehicleWheelAttachment:collisionGroup = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
+                int physxVehicleWheelAttachment:index = 3
+                point3f physxVehicleWheelAttachment:suspensionFramePosition = (-1.4578338, -0.8140379, -0.325)
+                vector3f physxVehicleWheelAttachment:suspensionTravelDirection = (0, 0, -1)
+                quatf xformOp:orient = (1, 0, 0, 0)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (-1.4578338, -0.8140379, -0.5)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Cylinder "Render"
+                {
+                    uniform token axis = "Y"
+                    float3[] extent = [(-0.35, -0.075, -0.35), (0.35, 0.075, 0.35)]
+                    double height = 0.15
+                    double radius = 0.35
+                    token visibility = "invisible"
+                }
+
+                def Xform "Look"
+                {
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    float3 xformOp:rotateXYZ = (90, 0, 90)
+                    double3 xformOp:translate = (0.8140379190444946, -0.331182525361274, 1.340539019621011)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:orient", "xformOp:translate"]
+
+                    def "Model" (
+                        prepend references = @../data/assets/generic_sedan_car.usd@
+                    )
+                    {
+                        over "root"
+                        {
+                            over "GLTF_SceneRootNode"
+                            {
+                                over "Car_Rig_187"
+                                {
+                                    over "DEF_Body_120" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_L_124" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Ft_R_128" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_L_132" (
+                                        active = false
+                                    )
+                                    {
+                                    }
+
+                                    over "DEF_Wheel_Bk_R_136" (
+                                        active = true
+                                    )
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Cube "ChassisCollision" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+            )
+            {
+                float physxCollision:contactOffset = 0.02
+                float physxCollision:restOffset = 0
+                uniform token purpose = "guide"
+                float3 xformOp:scale = (2.49, 0.95, 0.6)
+                float3 xformOp:translate = (-0.11729469, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Mesh "ChassisRender"
+            {
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 5, 7, 6, 10, 11, 13, 12, 14, 15, 9, 8, 17, 23, 21, 19, 22, 16, 18, 20]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (-0, -0, -1), (-0, -0, -1), (-0, -0, -1), (-0, -0, -1), (-1, -0, -0), (-1, -0, -0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (-1, -0, -0), (-1, -0, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0), (0, 1, 0), (-0, -1, -0)]
+                point3f[] points = [(-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5), (-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5), (-2, 1, -0.5), (2, 1, -0.5), (-2, 1, 0.5), (2, 1, 0.5), (-2, -1, 0.5), (2, -1, 0.5), (-2, -1, -0.5), (2, -1, -0.5)]
+                color3f[] primvars:displayColor = [(0.2784314, 0.64705884, 1)]
+                token visibility = "invisible"
+                quatf xformOp:orient = (1, 0, 0, 0)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "Look"
+            {
+                float3 xformOp:rotateXYZ = (90, 0, 90)
+                double3 xformOp:translate = (0, -0.85, -0.11729468940776955)
+                uniform token[] xformOpOrder = ["xformOp:rotateXYZ", "xformOp:translate"]
+
+                def "Model" (
+                    prepend references = @../data/assets/generic_sedan_car.usd@
+                )
+                {
+                    over "root"
+                    {
+                        over "GLTF_SceneRootNode"
+                        {
+                            over "Car_Rig_187"
+                            {
+                                over "DEF_Body_120" (
+                                    active = true
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Ft_L_124" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Ft_R_128" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Bk_L_132" (
+                                    active = false
+                                )
+                                {
+                                }
+
+                                over "DEF_Wheel_Bk_R_136" (
+                                    active = false
+                                )
+                                {
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

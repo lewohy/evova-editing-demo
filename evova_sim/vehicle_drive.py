@@ -198,6 +198,13 @@ def replace_controller(stage):
     return controller
 
 
+def remove_controller():
+    controller = getattr(builtins, CONTROLLER_KEY, None)
+    if controller:
+        controller.shutdown()
+        delattr(builtins, CONTROLLER_KEY)
+
+
 def remove_speed_overlay():
     overlay = getattr(builtins, OVERLAY_KEY, None)
     if overlay:

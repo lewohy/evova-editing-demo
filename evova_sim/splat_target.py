@@ -1,8 +1,10 @@
-"""장면의 차량 자리(placeholder)에 3DGS 원본(raw)과 편집본(edited)을 불러와 배치함.
+"""장면의 3DGS 자리(placeholder)에 3DGS 원본(raw)과 편집본(edited)을 불러와 배치함.
+
+자리 위치, 표시 상자 크기, 데이터 폴더는 장면마다 다르므로 Site로 받음 (주행 장면은 차 크기).
 
 구조:
-    /World/CarSlot                      사용자가 옮기고 돌리는 자리 (위치와 방향)
-        Marker                          3DGS가 안 보일 때 보이는 차 크기 반투명 상자 (충돌 없음)
+    /World/SplatSlot                    사용자가 옮기고 돌리는 자리 (위치와 방향)
+        Marker                          3DGS가 안 보일 때 보이는 물체 크기 반투명 상자 (충돌 없음)
         Target
             raw | edited                대기 위치(땅 아래)와 자리 사이를 오가는 이동만 가짐
                 Align                   ply 좌표 보정 (배율, 위쪽 축 → Z, 길이 방향 → +X, 중심과 바닥 → 원점)
@@ -12,6 +14,7 @@
 3DGS는 숨기거나 비활성화했다가 다시 보이게 하면 렌더러가 데이터를 처음부터 만들어서 5초쯤 걸림.
 그래서 두 3DGS를 모두 불러 둔 채 안 쓰는 쪽을 땅 아래로 치워 두고, 바꿀 때는 위치만 옮겨서 바로 바뀌게 함.
 
+ply는 <Site.data_dir>/<variant>/<이름>.ply에 둠.
 ply마다 좌표 보정값은 ply 옆의 <이름>.align.json에 둠. 없으면 가우시안 분포로 추정해서 만듦.
 """
 
@@ -28,7 +31,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 from . import splat_collider
 
 VARIANTS = ("raw", "edited")
-SLOT_PATH = "/World/CarSlot"
+SLOT_PATH = "/World/SplatSlot"
 MARKER_PATH = f"{SLOT_PATH}/Marker"
 TARGET_PATH = f"{SLOT_PATH}/Target"
 LEGACY_TARGET_PATH = "/World/Target"
@@ -50,17 +53,30 @@ PARK_OFFSET = (0.0, 0.0, -1000.0)
 RENDER_WARMUP_S = 5.5
 
 # 자동 추정에 쓰는 값
-CAR_LENGTH_M = 5.0
 CORE_OPACITY_MIN = 0.7
 EXTENT_PERCENTILES = (0.5, 99.5)
 
-# 차량 자리 표시
-SLOT_DEFAULT_POSITION = (60.0, -1.5, 0.0)
-SLOT_DEFAULT_YAW_DEG = 180.0
-MARKER_SIZE = (CAR_LENGTH_M, 2.0, 1.5)
+# 자리 표시
 MARKER_MATERIAL_PATH = "/World/Looks/EvovaSlotMarker"
 MARKER_COLOR = (0.2, 0.8, 1.0)
 MARKER_OPACITY = 0.15
+
+
+@dataclass(frozen=True)
+class Site:
+    """장면별 3DGS 자리 설정.
+
+    data_dir: 프로젝트 기준 데이터 폴더 (그 아래 raw/, edited/에 ply를 둠)
+    position, yaw_deg: 자리를 새로 만들 때의 위치(m)와 방향(도)
+    marker_size: 3DGS가 없을 때 보이는 상자 크기 (m)
+    object_length_m: 보정값을 자동 추정할 때 물체의 긴 쪽 길이를 이 값에 맞춤
+    """
+
+    data_dir: str
+    position: tuple
+    yaw_deg: float
+    marker_size: tuple
+    object_length_m: float
 
 
 def variant_root(variant):
@@ -91,23 +107,30 @@ class Alignment:
     scale: float
 
 
-def list_plys(project_root, variant):
-    folder = os.path.join(project_root, "data", variant)
+def variant_dir(project_root, site, variant):
+    return os.path.join(project_root, site.data_dir, variant)
+
+
+def list_plys(project_root, site, variant):
+    folder = variant_dir(project_root, site, variant)
     if not os.path.isdir(folder):
         return []
     return sorted(os.path.splitext(f)[0] for f in os.listdir(folder) if f.lower().endswith(".ply"))
 
 
-def asset_files(project_root, variant, name):
-    base = os.path.join(project_root, "data", variant, name)
+def asset_files(project_root, site, variant, name):
+    base = os.path.join(variant_dir(project_root, site, variant), name)
     return base + ".ply", base + SPLAT_SUFFIX, base + ALIGN_SUFFIX
 
 
 # --- 좌표 보정 ---
 
 
-def estimate_alignment(positions, opacities, up="y_down"):
-    """불투명한 가우시안 분포로 중심, 바닥, 길이 방향, 배율을 추정함. 위쪽 방향은 추정하지 않고 up을 따름."""
+def estimate_alignment(positions, opacities, length_m, up="y_down"):
+    """불투명한 가우시안 분포로 중심, 바닥, 길이 방향, 배율을 추정함. 위쪽 방향은 추정하지 않고 up을 따름.
+
+    배율은 긴 쪽 길이가 length_m이 되도록 정함.
+    """
     core = positions[opacities >= CORE_OPACITY_MIN]
     if len(core) < 100:
         core = positions
@@ -127,7 +150,7 @@ def estimate_alignment(positions, opacities, up="y_down"):
         center_z=float(center[1]),
         ground_y=ground_y,
         heading_deg=heading,
-        scale=CAR_LENGTH_M / length if length > 0 else 1.0,
+        scale=length_m / length if length > 0 else 1.0,
     )
 
 
@@ -161,17 +184,17 @@ def splat_arrays(stage, variant):
     return positions, opacities
 
 
-def flip(stage, project_root, variant, name, alignment):
+def flip(stage, project_root, site, variant, name, alignment):
     """위쪽 방향을 뒤집어 다시 배치하고 보정 파일에 저장함. 바닥 높이는 반대쪽 끝으로 다시 잡음."""
     up = "y_up" if alignment.up == "y_down" else "y_down"
-    estimated = estimate_alignment(*splat_arrays(stage, variant), up)
+    estimated = estimate_alignment(*splat_arrays(stage, variant), site.object_length_m, up)
     new = Alignment(**{**asdict(alignment), "up": up, "ground_y": estimated.ground_y})
     apply_alignment(stage, variant, new)
-    save_alignment(asset_files(project_root, variant, name)[2], new)
+    save_alignment(asset_files(project_root, site, variant, name)[2], new)
     return new
 
 
-# --- 차량 자리 ---
+# --- 3DGS 자리 ---
 
 
 def _ensure_marker_material(stage):
@@ -189,10 +212,10 @@ def _ensure_marker_material(stage):
     return material
 
 
-def ensure_slot(stage):
-    """차량 자리를 만듦. 예전 구조(/World/Target, Target/Visual)가 있으면 위치와 방향만 넘겨받고 지움."""
+def ensure_slot(stage, site):
+    """3DGS 자리를 만듦. 예전 구조(/World/Target, Target/Visual)가 있으면 위치와 방향만 넘겨받고 지움."""
     if not stage.GetPrimAtPath(SLOT_PATH):
-        position, yaw = SLOT_DEFAULT_POSITION, SLOT_DEFAULT_YAW_DEG
+        position, yaw = site.position, site.yaw_deg
         legacy = stage.GetPrimAtPath(LEGACY_TARGET_PATH)
         if legacy:
             translate, rotate, _, _, _ = UsdGeom.XformCommonAPI(legacy).GetXformVectors(Usd.TimeCode.Default())
@@ -214,8 +237,8 @@ def ensure_slot(stage):
     marker = UsdGeom.Cube.Define(stage, MARKER_PATH)
     marker.CreateSizeAttr(1.0)
     marker_xf = UsdGeom.XformCommonAPI(marker)
-    marker_xf.SetTranslate(Gf.Vec3d(0.0, 0.0, MARKER_SIZE[2] / 2))
-    marker_xf.SetScale(Gf.Vec3f(*MARKER_SIZE))
+    marker_xf.SetTranslate(Gf.Vec3d(0.0, 0.0, site.marker_size[2] / 2))
+    marker_xf.SetScale(Gf.Vec3f(*site.marker_size))
     UsdShade.MaterialBindingAPI.Apply(marker.GetPrim()).Bind(_ensure_marker_material(stage))
     splat_collider.disable_shadows(marker.GetPrim())
 
@@ -309,8 +332,8 @@ def _run_in_background(work, on_finished):
     holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(poll)
 
 
-def prepare(stage, project_root, variant, name, fallback_alignment, on_status, on_done):
-    """data/<variant>/<name>.ply를 불러 둠. 이미 같은 이름이 불려 있으면 아무것도 안 함.
+def prepare(stage, project_root, site, variant, name, fallback_alignment, on_status, on_done):
+    """<site.data_dir>/<variant>/<name>.ply를 불러 둠. 이미 같은 이름이 불려 있으면 아무것도 안 함.
 
     새로 불러오면 땅 아래 대기 위치에 둠 (보이는 중이던 variant면 자리에 그대로 둠).
     .usdc가 없으면 백그라운드에서 변환함.
@@ -318,10 +341,10 @@ def prepare(stage, project_root, variant, name, fallback_alignment, on_status, o
     보정값은 <name>.align.json → fallback_alignment → 자동 추정 순서로 정하고, 자동 추정이면 파일로 남김.
     on_done(alignment or None, fresh)는 메인 스레드에서 불림. fresh는 렌더러가 새로 그려야 하는지 여부임.
     """
-    ply_path, usdc_path, align_file = asset_files(project_root, variant, name)
+    ply_path, usdc_path, align_file = asset_files(project_root, site, variant, name)
 
     def place():
-        ensure_slot(stage)
+        ensure_slot(stage, site)
         root = stage.GetPrimAtPath(variant_root(variant))
         if not root:
             root = UsdGeom.Xform.Define(stage, variant_root(variant)).GetPrim()
@@ -340,7 +363,7 @@ def prepare(stage, project_root, variant, name, fallback_alignment, on_status, o
 
         alignment = load_alignment(align_file) or fallback_alignment
         if alignment is None:
-            alignment = estimate_alignment(*splat_arrays(stage, variant))
+            alignment = estimate_alignment(*splat_arrays(stage, variant), site.object_length_m)
             save_alignment(align_file, alignment)
         apply_alignment(stage, variant, alignment)
         on_done(alignment, fresh)
@@ -349,7 +372,7 @@ def prepare(stage, project_root, variant, name, fallback_alignment, on_status, o
         place()
         return
     if not os.path.exists(ply_path):
-        on_status(f"missing data/{variant}/{name}.ply")
+        on_status(f"missing {site.data_dir}/{variant}/{name}.ply")
         on_done(None, False)
         return
 

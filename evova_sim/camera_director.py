@@ -5,7 +5,7 @@
 
 카메라 위치는 기준 좌표계(frame)에 대한 상대값으로 다룸.
 - "world": 장면 좌표
-- "slot": 차량 자리(/World/CarSlot). 자리를 옮기면 같이 따라감
+- "slot": 3DGS 자리(/World/SplatSlot). 자리를 옮기면 같이 따라감
 - "vehicle": 우리 차. 주행 중에는 물리 엔진의 현재 위치와 방향을 씀
 
 시간은 타임라인이 재생 중이면 시뮬레이션 시간, 멈춰 있으면 실제 시간으로 셈.
@@ -23,7 +23,7 @@ from omni.kit.viewport.utility.camera_state import ViewportCameraState
 from omni.physx import get_physx_interface
 from pxr import Gf, Usd, UsdGeom
 
-SLOT_PATH = "/World/CarSlot"
+SLOT_PATH = "/World/SplatSlot"
 CONTROLLER_KEY = "_evova_cruise_controller"
 DIRECTOR_KEY = "_evova_camera_director"
 FRAMES = ("slot", "vehicle", "world")

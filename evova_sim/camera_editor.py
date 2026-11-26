@@ -1,6 +1,6 @@
 """버튼별 카메라 시나리오 편집 창 ("EVOVA Camera").
 
-시나리오를 고르고, 단계와 키프레임을 추가·삭제·순서 변경함. 고칠 때마다 scenes/camera_scenarios.json에 바로 저장함.
+시나리오를 고르고, 단계와 키프레임을 추가·삭제·순서 변경함. 고칠 때마다 장면의 시나리오 JSON에 바로 저장함.
 Set from view는 지금 뷰포트 시점을 고른 기준 좌표계(frame) 값으로 저장하고, Go to는 저장된 시점으로 카메라를 옮김.
 Play는 카메라 연출만 재생함 (버튼 기능은 실행하지 않음). 버튼 기능과 같이 보려면 제어판에서 Shift + 클릭함.
 """
@@ -54,13 +54,17 @@ def _condition_text(until):
     return f"{name} {value:g}"
 
 
-def show_window(project_root, key=None):
-    """편집 창을 엶. key를 주면 그 버튼의 시나리오를 펼침."""
+def show_window(project_root, scenario_set, key=None):
+    """편집 창을 엶. scenario_set은 지금 장면의 시나리오 묶음이고, key를 주면 그 버튼의 시나리오를 펼침."""
     close()
     director = getattr(builtins, camera_director.DIRECTOR_KEY, None) or camera_director.get_director(project_root)
-    scenarios = camera_scenarios.load(project_root)
-    keys = list(camera_scenarios.BUTTONS)
-    state = getattr(builtins, STATE_KEY, None) or {"key": keys[0], "open": set()}
+    scenarios = camera_scenarios.load(project_root, scenario_set)
+    buttons = scenario_set.buttons
+    keys = list(buttons)
+    state = getattr(builtins, STATE_KEY, None)
+    # 다른 장면의 시나리오를 보고 있었으면 처음부터 고름
+    if not state or state.get("file") != scenario_set.file or state["key"] not in keys:
+        state = {"file": scenario_set.file, "key": keys[0], "open": set()}
     if key in keys and key != state["key"]:
         state["key"], state["open"] = key, set()
     setattr(builtins, STATE_KEY, state)
@@ -69,7 +73,7 @@ def show_window(project_root, key=None):
         return scenarios[state["key"]]["steps"]
 
     def save():
-        camera_scenarios.save(project_root, scenarios)
+        camera_scenarios.save(project_root, scenario_set, scenarios)
 
     body = {}
 
@@ -292,7 +296,7 @@ def show_window(project_root, key=None):
                         ui.Button("Delete", clicked_fn=lambda i=index: delete_step(i))
 
     def select_scenario(label):
-        state["key"] = keys[[camera_scenarios.BUTTONS[k] for k in keys].index(label)]
+        state["key"] = keys[[buttons[k] for k in keys].index(label)]
         state["open"] = set()
         body["frame"].rebuild()
 
@@ -306,8 +310,8 @@ def show_window(project_root, key=None):
     with window.frame, ui.VStack(spacing=6):
         with ui.HStack(height=ROW_HEIGHT, spacing=6):
             ui.Label("Scenario", width=LABEL_WIDTH)
-            labels = [camera_scenarios.BUTTONS[k] for k in keys]
-            combo(labels, camera_scenarios.BUTTONS[state["key"]], select_scenario, width=160)
+            labels = [buttons[k] for k in keys]
+            combo(labels, buttons[state["key"]], select_scenario, width=160)
             ui.Button("Play camera", clicked_fn=lambda: director.play_spec(scenarios[state["key"]]))
             ui.Button("Stop", width=60, clicked_fn=lambda: director.stop("Camera: stopped"))
         ui.Label(

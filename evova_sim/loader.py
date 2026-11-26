@@ -21,13 +21,15 @@ MODULES = (
     "camera_scenarios",
     "camera_editor",
     "vehicle_look",
-    "demo_panel",
+    "scene_base",
+    "drive_scene",
+    "scene_panel",
 )
 PACKAGE = "evova_sim"
 
 
 def reload_all(project_root):
-    """모든 모듈을 순서대로 새로 불러오고 demo_panel 모듈을 돌려줌."""
+    """모든 모듈을 순서대로 새로 불러오고 scene_panel 모듈을 돌려줌."""
     if project_root not in sys.path:
         sys.path.insert(0, project_root)
     # 공유 폴더에서는 고친 파일의 수정 시각이 바뀌지 않아 예전 .pyc를 쓰는 경우가 있어서, 캐시를 지우고 만들지 않음
@@ -39,4 +41,4 @@ def reload_all(project_root):
     for name in MODULES:
         module = importlib.import_module(f"{PACKAGE}.{name}")
         loaded[name] = importlib.reload(module)
-    return loaded["demo_panel"]
+    return loaded["scene_panel"]

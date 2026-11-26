@@ -1,0 +1,570 @@
+"""시연 제어판. 장면마다 창 하나를 띄우고, 장면들이 같은 3DGS와 충돌체 줄을 씀.
+
+장면 모듈(drive_scene)이 장면 파일, 3DGS 자리(Site), 카메라 시나리오, Reset으로 만드는 장면(build),
+장면 고유의 줄(Controls: 주행)을 정함.
+
+3DGS 원본(Raw)이나 편집본(Edited)을 골라 자리(/World/SplatSlot)에 보여주고, 충돌체 생성 애니메이션을 버튼으로 진행함.
+자리를 뷰포트에서 옮기거나 돌리면 3DGS도 그 위치와 방향을 따름.
+Reset은 장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태로 다시 만듦.
+확장 기능(exts/evova.demo)과 isaac/demo_panel.py가 loader.reload_all()로 모듈을 새로 불러온 뒤 이 모듈의 함수를 부름.
+"""
+
+import builtins
+import math
+import os
+import time
+
+import carb
+import carb.input
+import omni.kit.app
+import omni.kit.window.file
+import omni.timeline
+import omni.ui as ui
+import omni.usd
+from pxr import Usd, UsdGeom
+
+from . import (
+    camera_director,
+    camera_editor,
+    camera_scenarios,
+    collider_animation,
+    display_settings,
+    display_window,
+    drive_scene,
+    gizmo_wires,
+    splat_target,
+    vehicle_drive,
+)
+
+SCENES = {scene.NAME: scene for scene in (drive_scene,)}
+DEFAULT_SCENE = drive_scene.NAME
+
+BUILD_DURATION_S = 6.0
+METHODS = ("convex", "alpha", "voxel")
+# 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
+SHOW_COLLIDER_MESH = True
+NO_FILES = "(no .ply)"
+# 무한 로딩 막대 (색은 ABGR)
+LOADING_PERIOD_S = 1.6
+LOADING_BLOCK_PERCENT = 25
+LOADING_TRACK_COLOR = 0xFF303030
+LOADING_BLOCK_COLOR = 0xFF20A0E0
+
+LEFT_MOUSE_BUTTON = 0
+RIGHT_MOUSE_BUTTON = 1
+# 작업 중에도 누를 수 있는 버튼 (진행 중인 작업을 멈춤). 나머지는 작업이 끝날 때까지 막음.
+FREE_KEYS = ("reset",)
+# 카메라 시나리오가 있는 버튼은 은은한 테두리로 구분함 (색은 ABGR, 앞 두 자리가 불투명도)
+CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_radius": 3}
+CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with its camera scenario\nCtrl+Right-click: edit its camera scenario"
+
+PANEL_KEY = "_evova_scene_panel"
+# 장면 이름 → 패널 상태 (고른 ply, 보정값). 패널을 다시 띄워도 유지함.
+STATE_KEY = "_evova_scene_panel_state"
+OPEN_SUB_KEY = "_evova_scene_open_sub"
+# 예전 제어판(demo_panel)이 남긴 창과 구독
+LEGACY_KEYS = ("_evova_demo_window", "_evova_demo_progress")
+
+
+def close():
+    """제어판과 제어판이 띄운 것들(장면 줄, 기즈모 선, 카메라 연출, 표시 설정과 카메라 편집 창)을 정리함."""
+    panel = getattr(builtins, PANEL_KEY, None)
+    if panel:
+        panel.shutdown()
+        delattr(builtins, PANEL_KEY)
+    for key in (*LEGACY_KEYS, display_window.WINDOW_KEY, camera_editor.WINDOW_KEY):
+        old = getattr(builtins, key, None)
+        if old:
+            if hasattr(old, "unsubscribe"):
+                old.unsubscribe()
+            else:
+                old.destroy()
+            delattr(builtins, key)
+    # 예전 제어판이 띄운 주행 컨트롤러와 속도 표시도 정리함 (지금은 주행 장면의 Controls가 맡음)
+    vehicle_drive.remove_controller()
+    vehicle_drive.remove_speed_overlay()
+    director = getattr(builtins, camera_director.DIRECTOR_KEY, None)
+    if director:
+        director.stop()
+    wires = getattr(builtins, gizmo_wires.MANAGER_KEY, None)
+    if wires:
+        wires.shutdown()
+        delattr(builtins, gizmo_wires.MANAGER_KEY)
+
+
+def scene_path(project_root, name):
+    return os.path.normcase(os.path.abspath(os.path.join(project_root, SCENES[name].SCENE_FILE)))
+
+
+def open_scene_name(project_root):
+    """지금 열린 장면 파일에 맞는 장면 이름. 데모 장면 파일이 아니면 None."""
+    stage = omni.usd.get_context().get_stage()
+    if not stage or stage.GetRootLayer().anonymous:
+        return None
+    current = os.path.normcase(os.path.abspath(stage.GetRootLayer().realPath))
+    for name in SCENES:
+        if scene_path(project_root, name) == current:
+            return name
+    return None
+
+
+def show(project_root, name=None):
+    """제어판을 띄움. name이 없으면 지금 열린 장면에 맞는 제어판을 띄움 (모르는 장면이면 주행 제어판)."""
+    close()
+    name = name or open_scene_name(project_root) or DEFAULT_SCENE
+    panel = Panel(project_root, SCENES[name])
+    setattr(builtins, PANEL_KEY, panel)
+    return panel
+
+
+def open_demo(project_root, name):
+    """그 장면 파일을 열고 제어판을 띄움. 파일이 없으면 Reset과 같은 상태로 만들어 저장한 뒤 엶.
+
+    지금 장면에 저장하지 않은 변경이 있으면 Isaac Sim이 저장할지 물어봄.
+    """
+    if open_scene_name(project_root) == name:
+        show(project_root, name)
+        return
+    scene = SCENES[name]
+    path = os.path.join(project_root, scene.SCENE_FILE)
+    if not os.path.exists(path):
+        _create_scene_file(project_root, scene, path)
+    context = omni.usd.get_context()
+
+    def on_stage_event(event):
+        if event.type == int(omni.usd.StageEventType.OPENED):
+            setattr(builtins, OPEN_SUB_KEY, None)
+            show(project_root, name)
+
+    # 저장 여부를 묻는 창에서 취소하면 이 구독은 남지만, 다음 요청이 새 구독으로 바꿈
+    setattr(
+        builtins,
+        OPEN_SUB_KEY,
+        context.get_stage_event_stream().create_subscription_to_pop(on_stage_event, name="evova open scene"),
+    )
+    omni.kit.window.file.open_stage(path)
+
+
+def _create_scene_file(project_root, scene, path):
+    stage = Usd.Stage.CreateNew(path)
+    scene.build(stage, project_root)
+    stage.GetRootLayer().Save()
+    carb.log_info(f"[evova] Created {scene.SCENE_FILE}")
+
+
+class Panel:
+    """장면 하나의 제어판 창."""
+
+    def __init__(self, project_root, scene):
+        self.project_root = project_root
+        self.scene = scene
+        self.site = scene.SITE
+        stage = self.stage()
+        splat_target.ensure_slot(stage, self.site)
+        self.director = camera_director.get_director(project_root)
+        self.director.on_status = lambda text: self.status("camera", text)
+        # 표시 설정(충돌체 색, 와이어 굵기)을 불러와 장면에 맞춤
+        self.display = display_settings.load(project_root)
+        display_settings.set_current(self.display)
+        display_settings.apply(stage, self.display)
+        # 와이어프레임을 기즈모처럼 그리는 관리자 (표시 방식이 gizmo일 때만 그림)
+        gizmo_wires.start()
+
+        states = builtins.__dict__.setdefault(STATE_KEY, {})
+        self.state = states.setdefault(scene.NAME, {"alignment": {}, "warm_until": {}, "selected": {}})
+        self.labels = {}
+        self.pending_status = {}
+        self.combos = {}
+        self.combo_frames = {}
+        self.progress = {}
+        # 진행 중인 작업. 같은 버튼을 다시 누르면 취소하고 새로 시작하고, 다른 버튼은 끝날 때까지 막음.
+        self.task = {"key": None, "running": None, "locked": None}
+        self.lockable = []  # (버튼 키 또는 None, 위젯). 작업 중에는 그 작업의 버튼만 켜 둠.
+        self.build_state = {"running": False}
+        self.loads = {}  # variant → 지금 유효한 Load 표식. 다시 누르거나 취소하면 이전 Load는 끝나도 무시함.
+        self.controls = None
+
+        self.window = ui.Window(scene.TITLE, width=480, height=390)
+        with self.window.frame:
+            self._build_ui()
+        stream = omni.kit.app.get_app().get_update_event_stream()
+        self._sub = stream.create_subscription_to_pop(self._on_update, name="evova scene panel")
+
+        self.director.scripts = {
+            "show_collider": lambda: self.set_collider_visible(True),
+            "hide_collider": lambda: self.set_collider_visible(False),
+            "toggle_collider": self.on_toggle_collider,
+            "pause_timeline": lambda: omni.timeline.get_timeline_interface().pause(),
+            "resume_timeline": lambda: omni.timeline.get_timeline_interface().play(),
+            **self.controls.scripts,
+        }
+
+        # 두 3DGS를 미리 불러 둠 (Edited가 Raw 보정값을 쓸 수 있도록 Raw 먼저)
+        if not splat_target.shown_variant(stage):
+            splat_target.show(stage, None)
+        self.prepare("raw", then=lambda: self.prepare("edited"))
+        self.status("splat", self.splat_label())
+        print(f"{scene.TITLE} panel ready")
+
+    def shutdown(self):
+        if self._sub:
+            self._sub.unsubscribe()
+            self._sub = None
+        self.cancel_task()
+        if self.controls:
+            self.controls.shutdown()
+        self.window.destroy()
+
+    # --- 공용 ---
+
+    def stage(self):
+        return omni.usd.get_context().get_stage()
+
+    def status(self, key, text):
+        label = self.labels.get(key)
+        if label is None:
+            # 창을 그리는 중에는 아직 라벨이 없으므로 만들 때 씀
+            self.pending_status[key] = text
+            return
+        label.text = text
+        label.tooltip = text
+
+    def lock(self, widget):
+        """작업 중에는 꺼 둘 위젯으로 등록함."""
+        self.lockable.append((None, widget))
+        return widget
+
+    # --- 진행 중인 작업 ---
+
+    def cancel_task(self):
+        self.director.stop()
+        if self.build_state["running"]:
+            collider_animation.cancel()
+            self.build_state["running"] = False
+            self.state["busy"] = None
+        self.loads.clear()
+        self.task["key"] = self.task["running"] = None
+
+    def begin_task(self, key, running):
+        # 카메라 시나리오가 재생 중이면 그것도 작업이 진행 중인 것으로 봄
+        self.task["key"] = key
+        self.task["running"] = lambda: (running is not None and running()) or self.director.playing
+
+    def _update_task(self):
+        task = self.task
+        if task["key"] and not task["running"]():
+            task["key"] = task["running"] = None
+        locked = task["key"]
+        if locked == task["locked"]:
+            return
+        task["locked"] = locked
+        for key, widget in self.lockable:
+            widget.enabled = not locked or key == locked
+        for combo, _items in self.combos.values():
+            combo.enabled = not locked
+
+    def camera_button(self, text, key, action, **kwargs):
+        """클릭은 기능만, Shift + 클릭은 기능과 카메라 시나리오, Ctrl + 우클릭은 그 시나리오를 편집 창에서 엶.
+
+        action은 작업이 진행 중인지 알려 주는 함수를 돌려줄 수 있음 (끝날 때까지 다른 버튼을 막음).
+        """
+        # clicked_fn은 보조 키를 모르므로, 누를 때 Shift 여부를 기억해 두고 클릭 때 씀
+        pressed = {"shift": False}
+
+        def on_mouse(_x, _y, button, modifier):
+            if button == LEFT_MOUSE_BUTTON:
+                pressed["shift"] = bool(modifier & carb.input.KEYBOARD_MODIFIER_FLAG_SHIFT)
+            elif button == RIGHT_MOUSE_BUTTON and modifier & carb.input.KEYBOARD_MODIFIER_FLAG_CONTROL:
+                camera_editor.show_window(self.project_root, self.scene.CAMERA, key)
+                self.status("camera", f"Camera: editing '{key}'")
+
+        def on_click():
+            # 다른 작업이 진행 중이면 무시함 (버튼도 꺼져 있음). 같은 버튼이면 이전 작업을 취소하고 다시 함.
+            if self.task["key"] and self.task["key"] != key and key not in FREE_KEYS:
+                return
+            shift = pressed["shift"]
+            self.cancel_task()
+            running = action()
+            if shift:
+                self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)[key])
+                self.status("camera", f"Camera: playing '{key}'")
+            if running or shift:
+                self.begin_task(key, running)
+
+        button = ui.Button(
+            text, clicked_fn=on_click, style=CAMERA_BUTTON_STYLE, tooltip=CAMERA_BUTTON_TOOLTIP, **kwargs
+        )
+        button.set_mouse_pressed_fn(on_mouse)
+        if key not in FREE_KEYS:
+            self.lockable.append((key, button))
+        return button
+
+    # --- 진행 막대 ---
+
+    def _on_update(self, _event):
+        """로딩 막대: 충돌체 계산 중이거나 새 3DGS를 렌더러가 그리는 중일 때 보임."""
+        self._update_task()
+        now = time.time()
+        waiting = {v: t for v, t in self.state["warm_until"].items() if t > now}
+        frame = self.progress["frame"]
+        if self.state.get("busy"):
+            text = self.state["busy"]
+        elif waiting:
+            # 렌더러가 다 그렸는지 알 수 없어서 끝나는 시점은 실측 시간 기준임
+            text = f"Loading {max(waiting.items(), key=lambda item: item[1])[0]} 3DGS into renderer..."
+        else:
+            frame.visible = False
+            return
+        phase = 0.5 - 0.5 * math.cos(2 * math.pi * now / LOADING_PERIOD_S)
+        frame.visible = True
+        self.progress["spacer"].width = ui.Percent((100 - LOADING_BLOCK_PERCENT) * phase)
+        self.progress["label"].text = text
+
+    # --- 3DGS ---
+
+    def combo_items(self, variant):
+        return splat_target.list_plys(self.project_root, self.site, variant) or [NO_FILES]
+
+    def selected(self, variant):
+        """고른 ply 이름. 드롭다운은 화면에 그려질 때 만들어지므로 선택은 state에 따로 기억함."""
+        files = splat_target.list_plys(self.project_root, self.site, variant)
+        name = self.state["selected"].get(variant) or splat_target.loaded_name(self.stage(), variant)
+        if name not in files:
+            name = files[0] if files else None
+        self.state["selected"][variant] = name
+        return name
+
+    def splat_label(self):
+        stage = self.stage()
+        shown = splat_target.shown_variant(stage)
+        if not shown:
+            return "3DGS: none"
+        alignment = self.state["alignment"].get(shown)
+        extra = f" (up {alignment.up}, x{alignment.scale:.2f})" if alignment else ""
+        return f"3DGS: {shown} / {splat_target.loaded_name(stage, shown)}{extra}"
+
+    def prepare(self, variant, then=None, failed=None):
+        """고른 ply를 땅 아래에 미리 불러 둠. 새로 불렀으면 렌더러가 그릴 시간을 진행 막대로 보여줌."""
+        name = self.selected(variant)
+        if not name:
+            if then:
+                self.status("splat", f"3DGS: no .ply in {self.site.data_dir}/{variant}")
+            if failed:
+                failed()
+            return
+        fallback = self.state["alignment"].get("raw") if variant == "edited" else None
+
+        def done(alignment, fresh):
+            if alignment is None:
+                if failed:
+                    failed()
+                return
+            self.state["alignment"][variant] = alignment
+            if fresh:
+                self.state["warm_until"][variant] = time.time() + splat_target.RENDER_WARMUP_S
+            if then:
+                then()
+
+        splat_target.prepare(
+            self.stage(),
+            self.project_root,
+            self.site,
+            variant,
+            name,
+            fallback,
+            lambda text: self.status("splat", f"3DGS: {text}"),
+            done,
+        )
+
+    def on_load(self, variant):
+        """작업이 진행 중인지 알려 주는 함수를 돌려줌 (변환과 렌더러가 그리는 시간까지)."""
+        omni.timeline.get_timeline_interface().stop()
+        token = object()
+        self.loads[variant] = token
+
+        def show_loaded():
+            if self.loads.get(variant) is not token:
+                return  # 취소됨
+            del self.loads[variant]
+            splat_target.show(self.stage(), variant)
+            self.status("splat", self.splat_label())
+            self.status("collider", "Collider: none (press Build)")
+
+        def failed():
+            if self.loads.get(variant) is token:
+                del self.loads[variant]
+
+        self.prepare(variant, then=show_loaded, failed=failed)
+        return lambda: variant in self.loads or self.state["warm_until"].get(variant, 0.0) > time.time()
+
+    def on_reset(self):
+        """장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태로 다시 만듦."""
+        self.controls.before_reset()
+        # stop()은 다음 프레임에 적용되므로 바로 적용함 (재생 중에 물리 prim을 지우면 PhysX 오류가 남)
+        timeline = omni.timeline.get_timeline_interface()
+        timeline.stop()
+        timeline.commit()
+        stage = self.stage()
+        self.scene.build(stage, self.project_root)
+        display_settings.apply(stage, self.display)
+        self.state["warm_until"].clear()
+        self.controls.after_reset()
+        self.status("splat", "3DGS: none (press Load)")
+        self.status("collider", "Collider: none")
+
+    def on_flip(self):
+        stage = self.stage()
+        shown = splat_target.shown_variant(stage)
+        if not shown:
+            self.status("splat", "3DGS: load a 3DGS first")
+            return
+        splat_target.deactivate_colliders(stage)
+        name = splat_target.loaded_name(stage, shown)
+        self.state["alignment"][shown] = splat_target.flip(
+            stage, self.project_root, self.site, shown, name, self.state["alignment"][shown]
+        )
+        self.status("splat", self.splat_label())
+        self.status("collider", "Collider: none (press Build)")
+
+    def _build_combo(self, variant):
+        """ply 목록 드롭다운. 지금 불러와 있는 파일을 선택한 상태로 만듦."""
+        items = self.combo_items(variant)
+        current = self.selected(variant)
+        combo = ui.ComboBox(items.index(current) if current in items else 0, *items)
+        combo.enabled = not self.task["key"]
+        self.combos[variant] = (combo, items)
+
+        # 다른 파일을 고르면 기억해 두고 바로 땅 아래에 미리 불러 둠
+        def changed(model, _item):
+            index = model.get_item_value_model().as_int
+            if 0 <= index < len(items) and items[index] != NO_FILES:
+                self.state["selected"][variant] = items[index]
+                self.prepare(variant)
+
+        combo.model.add_item_changed_fn(changed)
+
+    def on_refresh(self):
+        # 드롭다운 항목을 지우고 다시 넣으면 레이아웃이 어긋나서, 드롭다운을 통째로 다시 만듦
+        for variant in splat_target.VARIANTS:
+            self.combo_frames[variant].rebuild()
+        for variant in splat_target.VARIANTS:
+            self.prepare(variant)
+
+    # --- 충돌체 ---
+
+    def on_build(self):
+        stage = self.stage()
+        shown = splat_target.shown_variant(stage)
+        if not shown:
+            self.status("collider", "Collider: load a 3DGS first")
+            return None
+        omni.timeline.get_timeline_interface().stop()
+        method = METHODS[self.method_collection.model.as_int]
+        build = self.build_state
+
+        def ready(animation):
+            self.state["busy"] = None
+            self.status("collider", f"Collider: building {method} ({animation.final_mesh.faces} faces)...")
+
+        def failed(error):
+            self.state["busy"] = None
+            build["running"] = False
+            self.status("collider", f"Collider: {method} failed ({error})")
+
+        def done(_path, collider_file):
+            build["running"] = False
+            self.status("collider", f"Collider: {method} ({os.path.basename(collider_file)})")
+
+        # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+        build["running"] = True
+        self.state["busy"] = f"Computing {method} collider..."
+        self.status("collider", f"Collider: computing {method}...")
+        collider_animation.animate_splat_collider(
+            stage,
+            splat_target.splat_path(shown),
+            method=method,
+            duration_s=BUILD_DURATION_S,
+            collider_name=os.path.basename(splat_target.collider_path(shown)),
+            visible=SHOW_COLLIDER_MESH,
+            on_done=done,
+            on_ready=ready,
+            on_error=failed,
+        )
+        return lambda: build["running"]
+
+    def _collider_prim(self):
+        stage = self.stage()
+        shown = splat_target.shown_variant(stage)
+        prim = stage.GetPrimAtPath(splat_target.collider_path(shown)) if shown else None
+        return prim if prim and prim.IsActive() else None
+
+    def on_toggle_collider(self):
+        prim = self._collider_prim()
+        if not prim:
+            self.status("collider", "Collider: none (press Build)")
+            return
+        img = UsdGeom.Imageable(prim)
+        if img.ComputeVisibility() == UsdGeom.Tokens.invisible:
+            img.MakeVisible()
+        else:
+            img.MakeInvisible()
+
+    def set_collider_visible(self, visible):
+        prim = self._collider_prim()
+        if prim:
+            img = UsdGeom.Imageable(prim)
+            img.MakeVisible() if visible else img.MakeInvisible()
+
+    # --- 창 ---
+
+    def _build_ui(self):
+        with ui.VStack(spacing=8, height=0):
+            self.camera_button("Reset", "reset", self.on_reset, height=28)
+            ui.Separator()
+            for variant in splat_target.VARIANTS:
+                with ui.HStack(height=26, spacing=6):
+                    ui.Label("3DGS" if variant == "raw" else "", width=70)
+                    ui.Label(variant.capitalize(), width=50)
+                    frame = ui.Frame(height=26)
+                    frame.set_build_fn(lambda v=variant: self._build_combo(v))
+                    self.combo_frames[variant] = frame
+                    self.camera_button("Load", f"load_{variant}", lambda v=variant: self.on_load(v), width=60)
+            with ui.HStack(height=26, spacing=6):
+                ui.Spacer(width=70)
+                self.lock(ui.Button("Refresh list", clicked_fn=self.on_refresh))
+                self.lock(ui.Button("Flip up/down", clicked_fn=self.on_flip))
+                ui.Button("Display...", clicked_fn=lambda: display_window.show_window(self.project_root))
+            progress = self.progress
+            progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
+            with progress["frame"]:
+                progress["label"] = ui.Label("", elided_text=True)
+                with ui.ZStack(height=10):
+                    ui.Rectangle(style={"background_color": LOADING_TRACK_COLOR})
+                    with ui.HStack():
+                        progress["spacer"] = ui.Spacer(width=ui.Percent(0))
+                        ui.Rectangle(
+                            width=ui.Percent(LOADING_BLOCK_PERCENT), style={"background_color": LOADING_BLOCK_COLOR}
+                        )
+                        ui.Spacer()
+            ui.Separator()
+            self.method_collection = ui.RadioCollection()
+            with ui.HStack(height=26, spacing=6):
+                ui.Label("Collider", width=70)
+                for method in METHODS:
+                    self.lock(ui.RadioButton(text=method.capitalize(), radio_collection=self.method_collection))
+            with ui.HStack(height=26, spacing=6):
+                ui.Spacer(width=70)
+                self.camera_button("Build", "build", self.on_build)
+                self.camera_button("Show / Hide", "toggle", self.on_toggle_collider)
+            ui.Separator()
+            self.controls = self.scene.Controls(self)
+            ui.Separator()
+            # 긴 파일 이름이 들어가면 라벨이 창보다 넓어져 전체 내용이 오른쪽으로 밀리므로, 창 폭에서 잘라 냄
+            for key, text in (
+                ("splat", ""),
+                ("collider", "Collider: (current scene)"),
+                *self.controls.STATUS,
+                ("camera", "Camera: framed buttons - Shift+Click = play, Ctrl+Right-click = edit"),
+            ):
+                text = self.pending_status.pop(key, text)
+                self.labels[key] = ui.Label(text, elided_text=True, tooltip=text)

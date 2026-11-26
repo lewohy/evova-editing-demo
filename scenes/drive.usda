@@ -1067,7 +1067,7 @@ def Xform "World"
         }
     }
 
-    def Xform "CarSlot"
+    def Xform "SplatSlot"
     {
         float3 xformOp:rotateXYZ = (0, 0, 180)
         double3 xformOp:translate = (60, -1.5, 0)
@@ -1115,7 +1115,7 @@ def Xform "World"
                     uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
 
                     def "Splat" (
-                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat.usdc@
+                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat.usdc@
                     )
                     {
                         token visibility = "inherited"
@@ -1124,7 +1124,7 @@ def Xform "World"
                     def "Collider" (
                         active = true
                         prepend apiSchemas = ["MaterialBindingAPI"]
-                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_f74b1c7e.usdc@
+                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_f74b1c7e.usdc@
                     )
                     {
                         uniform bool doubleSided = 1
@@ -1192,7 +1192,7 @@ def Xform "World"
                     uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
 
                     def "Splat" (
-                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
+                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
                     )
                     {
                     }
@@ -1204,7 +1204,7 @@ def Xform "World"
                                 string colliderMethod = "alpha"
                             }
                         }
-                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_ac88d44c.usdc@
+                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_ac88d44c.usdc@
                     )
                     {
                         token visibility = "inherited"
