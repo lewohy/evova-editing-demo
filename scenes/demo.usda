@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (47.60334752443101, 18.390940950683998, 8.613711687621812)
-                double3 target = (51.28348325516538, 11.788526530510712, 5.948242718066918)
+                double3 position = (55.853994148521394, 4.8743089449296875, 2.0969346780765155)
+                double3 target = (58.19895380072072, -3.4220202150294057, -0.962818040554513)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -1103,7 +1103,7 @@ def Xform "World"
                 }
             )
             {
-                double3 xformOp:translate = (0, 0, -1000)
+                double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
 
                 def Xform "Align"
@@ -1122,9 +1122,9 @@ def Xform "World"
                     }
 
                     def "Collider" (
-                        active = false
+                        active = true
                         prepend apiSchemas = ["MaterialBindingAPI"]
-                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_4b64468c.usdc@
+                        prepend references = @../data/raw/20260518_genesis_g80_yonsei_garbage_image_li_splat_collider_f74b1c7e.usdc@
                     )
                     {
                         uniform bool doubleSided = 1
@@ -1180,7 +1180,7 @@ def Xform "World"
                 }
             )
             {
-                double3 xformOp:translate = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, -1000)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
 
                 def Xform "Align"
@@ -1198,13 +1198,13 @@ def Xform "World"
                     }
 
                     def "Collider" (
-                        active = true
+                        active = false
                         customData = {
                             dictionary evova = {
                                 string colliderMethod = "alpha"
                             }
                         }
-                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_70b59001.usdc@
+                        prepend references = @../data/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat_collider_ac88d44c.usdc@
                     )
                     {
                         token visibility = "inherited"
@@ -1365,10 +1365,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (7.105427357601e-15, 1.77635683940025e-15, -8.014985963805549)
-    float3 xformOp:rotateXYZ = (70.57573, -2.862499e-14, -150.86504)
+    custom uniform vector3d omni:kit:centerOfInterest = (-7.105427357601005e-15, 1.7763568394002513e-15, -9.148223871331542)
+    float3 xformOp:rotateXYZ = (70.460045, -1.1131942e-14, -164.21704)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (47.60334752443101, 18.390940950683998, 8.613711687621812)
+    double3 xformOp:translate = (55.853994148521394, 4.8743089449296875, 2.0969346780765155)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
