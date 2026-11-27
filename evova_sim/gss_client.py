@@ -39,8 +39,20 @@ class Stopped(Exception):
     """사용자가 멈춤."""
 
 
-def input_files(path):
-    """파일 하나 또는 폴더 안(하위 폴더 제외)의 사진, 비디오, zip 경로 목록."""
+PATH_SEPARATOR = ";"
+
+
+def input_files(paths):
+    """경로들(;로 구분)마다 파일 하나 또는 폴더 안(하위 폴더 제외)의 사진, 비디오, zip 경로 목록."""
+    files = []
+    for path in paths.split(PATH_SEPARATOR):
+        path = path.strip()
+        if path:
+            files.extend(_input_files(path))
+    return files
+
+
+def _input_files(path):
     if os.path.isfile(path):
         return [path] if path.lower().endswith(INPUT_SUFFIXES) else []
     if not os.path.isdir(path):

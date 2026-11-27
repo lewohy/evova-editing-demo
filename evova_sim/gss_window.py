@@ -237,8 +237,12 @@ class GssWindow:
                 ui.Button("Save", clicked_fn=self.on_save)
                 ui.Button("Check", clicked_fn=self.on_check)
             ui.Separator()
-            ui.Label("Input (a photo, video or zip file, or a folder of them)")
+            ui.Label("Input (a folder of photos, or video files; several paths are separated by ';')")
             self._field("input", "  Path", "")
+            with ui.HStack(height=26, spacing=6):
+                ui.Spacer(width=110)
+                ui.Button("Images folder...", clicked_fn=self.on_pick_images)
+                ui.Button("Video...", clicked_fn=self.on_pick_video)
             self._field("name", "  Name", DEFAULT_NAME)
             with ui.HStack(height=24, spacing=6):
                 ui.Label("  Features", width=110)
@@ -275,6 +279,66 @@ class GssWindow:
         if not token:
             raise ValueError("set the token")
         return url, token
+
+    # --- 입력 고르기 ---
+
+    def _start_url(self):
+        """선택 창이 처음 보여줄 위치: 지금 Path의 (첫 경로가 있는) 폴더.
+
+        끝에 /가 없으면 선택 창이 그 폴더의 상위 폴더를 열고 폴더 이름을 파일 이름 칸에 넣으므로 /를 붙임.
+        """
+        first = self._value("input").split(gss_client.PATH_SEPARATOR)[0].strip()
+        if os.path.isfile(first):
+            first = os.path.dirname(first)
+        return first.replace("\\", "/").rstrip("/") + "/" if os.path.isdir(first) else None
+
+    def _set_input(self, paths):
+        paths = [os.path.normpath(p) for p in paths if p]
+        if paths:
+            self.widgets["input"].model.set_value(f"{gss_client.PATH_SEPARATOR} ".join(paths))
+
+    def on_pick_images(self):
+        from omni.kit.window.file_importer import get_file_importer
+
+        def chosen(filename, dirname, selections):
+            # 폴더를 고르면 파일 이름 칸에 그 이름이 들어옴.
+            # 폴더 안으로 들어가 아무것도 안 골랐으면 그 폴더(dirname)를 씀.
+            # selections(선택 창이 이 이름의 키워드로 넘김)에는 지금 보고 있는 폴더가 들어 있어서 쓰지 않음.
+            self._set_input([os.path.join(dirname, filename) if filename else dirname])
+
+        get_file_importer().show_window(
+            title="Select the folder of photos",
+            show_only_folders=True,
+            # 확장자 칸에 기본값(USD)이 보이지 않도록 폴더용 항목 하나만 둠
+            file_extension_types=[("*.*", "Folders")],
+            import_button_label="Select",
+            import_handler=chosen,
+            filename_url=self._start_url(),
+        )
+
+    def on_pick_video(self):
+        from omni.kit.window.file_importer import get_file_importer
+
+        def chosen(filename, dirname, selections):
+            # 여러 개를 고르면 selections에 있음 (지금 보고 있는 폴더도 들어 있어서 비디오만 남김)
+            videos = [p for p in selections if p.lower().endswith(gss_client.VIDEO_SUFFIXES)]
+            self._set_input(videos or [os.path.join(dirname, filename) if filename else dirname])
+
+        def video_only(filename, _postfix, _ext):
+            # 기본 거르기는 대소문자를 가려서 휴대폰 영상의 .MP4를 빼므로 직접 거름
+            return filename.lower().endswith(gss_client.VIDEO_SUFFIXES)
+
+        get_file_importer().show_window(
+            title="Select video files",
+            file_extension_types=[(", ".join(f"*{s}" for s in gss_client.VIDEO_SUFFIXES), "Video")],
+            file_filter_handler=video_only,
+            import_button_label="Select",
+            import_handler=chosen,
+            filename_url=self._start_url(),
+            allow_multi_files_selection=True,
+        )
+
+    # --- 서버 ---
 
     def on_save(self):
         self.settings = load_settings(self.project_root)
