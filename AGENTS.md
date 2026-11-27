@@ -30,7 +30,7 @@ the same motion meets the object's surface. Before and After differ only in the 
   `EVOVA > Reload` reloads `evova_sim` and reshows the panel of the open scene, so code edits apply without restarting Isaac Sim.
   Keep logic in `evova_sim/`, not in the extension.
 - `tools/`: scripts that run **outside Isaac Sim**.
-  `tools/launch_isaac.bat` starts Isaac Sim with the extension; it asks for the Isaac Sim folder once and links it as the
+  `tools/launch_isaac.bat` starts Isaac Sim with the extension and the code server (`isaacsim.code_editor.python_server`, port 8226); it asks for the Isaac Sim folder once and links it as the
   `isaac-sim` junction (`-ChangePath` asks again). `.bat`/`.ps1` files stay ASCII with CRLF line endings,
   because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 - `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`

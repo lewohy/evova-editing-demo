@@ -19,6 +19,9 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $IsaacLink = Join-Path $ProjectRoot "isaac-sim"
 $ExtFolder = Join-Path $ProjectRoot "exts"
 $ExtensionId = "evova.demo"
+# Code server on port 8226 (VS Code and the agent sandbox send code through it). The app .kit file leaves it off,
+# and only --enable turns it on.
+$CodeServerId = "isaacsim.code_editor.python_server"
 $Launcher = "isaac-sim.bat"
 
 function Test-IsaacFolder([string]$Path) {
@@ -72,7 +75,7 @@ if ($ChangePath -or -not (Test-IsaacFolder $IsaacPath)) {
 }
 
 Write-Host "Isaac Sim : $IsaacPath (linked at $IsaacLink)"
-Write-Host "Extension : $ExtensionId ($ExtFolder)"
+Write-Host "Extension : $ExtensionId ($ExtFolder), $CodeServerId"
 Start-Process -FilePath ([System.IO.Path]::Combine($IsaacPath, $Launcher)) `
-    -ArgumentList @("--ext-folder", "`"$ExtFolder`"", "--enable", $ExtensionId) `
+    -ArgumentList @("--ext-folder", "`"$ExtFolder`"", "--enable", $ExtensionId, "--enable", $CodeServerId) `
     -WorkingDirectory $IsaacPath
