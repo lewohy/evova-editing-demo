@@ -76,7 +76,13 @@ def downsample(points, cell):
     """cell 크기 칸마다 점 하나만 남김 (칸 안에서 처음 나온 점)."""
     if len(points) == 0 or cell <= 0:
         return points
-    _, first = np.unique(np.floor(points / cell).astype(np.int64), axis=0, return_index=True)
+    # 칸 번호 (x, y, z)를 정수 하나로 묶어 1차원으로 unique함.
+    # axis=0 unique는 행을 묶은 자료형으로 정렬해서 느리고 GIL을 잡아, 백그라운드 스레드에서 돌려도 화면이 멈춤.
+    cells = np.floor(points / cell).astype(np.int64)
+    cells -= cells.min(axis=0)
+    size = cells.max(axis=0) + 1
+    keys = (cells[:, 0] * size[1] + cells[:, 1]) * size[2] + cells[:, 2]
+    _, first = np.unique(keys, return_index=True)
     return points[np.sort(first)]
 
 
