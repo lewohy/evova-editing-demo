@@ -43,6 +43,7 @@ DEFAULT_SCENE = drive_scene.NAME
 
 BUILD_DURATION_S = 6.0
 BUILD_MIN_EACH_S = 1.5  # 물체 묶음은 물체마다 최소 이만큼 보여줌
+OBJECT_VIEW_MOVE_S = 0.8  # Shift + Build로 물체 묶음을 만들 때 카메라가 다음 물체로 옮겨 가는 시간
 # 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
@@ -187,6 +188,7 @@ class Panel:
         self.build_state = {"running": False}
         self.loads = {}  # variant → 지금 유효한 Load 표식. 다시 누르거나 취소하면 이전 Load는 끝나도 무시함.
         self.controls = None
+        self.with_camera = False  # 지금 누른 버튼을 Shift + 클릭했는지 (카메라 시나리오와 함께 실행)
 
         self.window = ui.Window(scene.TITLE, width=480, height=390)
         with self.window.frame:
@@ -288,10 +290,12 @@ class Panel:
                 return
             shift = pressed["shift"]
             self.cancel_task()
-            running = action()
+            # 시나리오를 먼저 틀어 둠. 기능이 카메라를 직접 움직이면(물체 묶음의 Build) 그것이 시나리오를 대신함.
             if shift:
                 self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)[key])
                 self.status("camera", f"Camera: playing '{key}'")
+            self.with_camera = shift
+            running = action()
             if running or shift:
                 self.begin_task(key, running)
 
@@ -478,10 +482,28 @@ class Panel:
         # 물체 묶음이면 물체마다 차례로 만듦 (애니메이션은 한 번에 하나씩 돌고, 전체 시간을 물체 수로 나눠 씀)
         splats = splat_target.splat_paths(stage, shown)
         duration = max(BUILD_DURATION_S / len(splats), BUILD_MIN_EACH_S)
+        # Shift + Build로 물체 묶음을 만들면 카메라가 물체마다 잘 보이는 곳으로 옮겨 감.
+        # 다 만들면 Build 시나리오로 돌아감.
+        # 도중에 사용자가 뷰포트를 움직이면 그 뒤로는 따라가지 않음.
+        object_view = getattr(self.scene, "object_view", None)
+        follow = {"on": self.with_camera and len(splats) > 1 and object_view is not None}
+
+        def show_object(index):
+            if follow["on"] and self.director.manual:
+                follow["on"] = False
+            if not follow["on"]:
+                return
+            if index == len(splats):
+                self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)["build"])
+                return
+            view = object_view(stage, splats, index)
+            if view:
+                self.director.play_spec({"steps": [camera_scenarios.move("world", *view, OBJECT_VIEW_MOVE_S)]})
 
         def build_next(index):
             if not build["running"]:
                 return  # 취소됨
+            show_object(index)
             if index == len(splats):
                 build["running"] = False
                 return

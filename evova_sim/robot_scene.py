@@ -126,6 +126,19 @@ FINGERS = ("panda_leftfinger", "panda_rightfinger")
 # 손이 아래를 보는 방향 (준비 자세의 손 방향). 이때 손가락은 월드 Y축으로 벌어짐.
 DOWN = robot_arm.fk(robot_arm.HOME)[:3, :3]
 
+# 충돌체를 만들 때(Shift + Build) 물체마다 카메라를 옮겨 보여주는 시점.
+# 바라보는 방향(위에서 본 물체에서 카메라 쪽 각도)은 로봇이 없는 앞쪽(+X)과 더미 바깥쪽 사이를 먼저 고름.
+# 그 방향에서 다른 물체가 시선을 가리면 OBJECT_VIEW_AZIMUTHS_DEG 중 가리지 않는 가장 가까운 방향으로 바꿈.
+OBJECT_VIEW_PITCH_DEG = 40.0
+OBJECT_VIEW_DISTANCE_PER_SIZE = 1.8  # 카메라 거리 = 물체 크기(대각선) x 이 값, 최소 OBJECT_VIEW_MIN_DISTANCE_M
+OBJECT_VIEW_MIN_DISTANCE_M = 0.35
+OBJECT_VIEW_AZIMUTHS_DEG = tuple(range(-120, 121, 15))  # 0도가 +X. 로봇이 있는 -X 쪽은 팔이 가려서 뺌.
+OBJECT_VIEW_FRONT_XY = (1.0, -1.0)  # 기본 방향 (Build 시나리오와 같은 쪽)
+OBJECT_VIEW_CENTER_M = 0.1  # 더미 가운데에서 이보다 가까운 물체는 바깥쪽이 없으므로 기본 방향으로 봄
+OBJECT_VIEW_CLEARANCE_M = 0.02  # 다른 물체 점이 시선에서 이만큼 안쪽에 있으면 가린 것으로 봄
+OBJECT_VIEW_SAMPLE_POINTS = 4000  # 가림 검사에 쓰는 다른 물체의 점 수 (물체마다)
+OBJECT_VIEW_PERCENTILE = 1.0  # 물체 크기를 잴 때 양 끝에서 이 백분율의 점은 뺌
+
 _move = camera_scenarios.move
 CAMERA = camera_scenarios.ScenarioSet(
     file=os.path.join("scenes", "robot_camera_scenarios.json"),
@@ -213,6 +226,65 @@ def build(stage, project_root):
     robot_arm.Arm(stage, ROBOT_PATH).set_pose(robot_arm.HOME)
     build_bins(stage)
     splat_target.ensure_slot(stage, SITE)
+
+
+# --- 충돌체 만들 때 카메라 ---
+
+
+def _splat_world_points(stage, splat_path):
+    """splat의 불투명한 가우시안 중심점들 (월드 좌표, N x 3)."""
+    prim = stage.GetPrimAtPath(splat_path)
+    positions = np.asarray(prim.GetAttribute("positions").Get(), dtype=np.float64)
+    opacities = np.asarray(prim.GetAttribute("opacities").Get(), dtype=np.float64)
+    points = positions[opacities >= splat_collider.DEFAULT_OPACITY_MIN]
+    m = np.array(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
+    return points @ m[:3, :3] + m[3, :3]
+
+
+def _blocked(eye, target, points):
+    """eye에서 target까지 시선에서 OBJECT_VIEW_CLEARANCE_M 안쪽에 points 중 하나라도 있는지."""
+    if len(points) == 0:
+        return False
+    line = target - eye
+    t = np.clip((points - eye) @ line / (line @ line), 0.0, 1.0)
+    return bool((np.linalg.norm(points - (eye + t[:, None] * line), axis=1) < OBJECT_VIEW_CLEARANCE_M).any())
+
+
+def object_view(stage, splat_paths, index):
+    """물체 묶음의 index번 물체가 잘 보이는 카메라 (eye, target) 월드 좌표. 제어판이 충돌체를 만들 때 부름.
+
+    물체 가운데와 윗부분을 보는 시선을 다른 물체가 가리지 않는 방향을 고름. 무작위 요소가 없음.
+    """
+    points = _splat_world_points(stage, splat_paths[index])
+    if len(points) == 0:
+        return None
+    lo = np.percentile(points, OBJECT_VIEW_PERCENTILE, axis=0)
+    hi = np.percentile(points, 100.0 - OBJECT_VIEW_PERCENTILE, axis=0)
+    target = (lo + hi) / 2
+    distance = max(float(np.linalg.norm(hi - lo)) * OBJECT_VIEW_DISTANCE_PER_SIZE, OBJECT_VIEW_MIN_DISTANCE_M)
+    others = [_splat_world_points(stage, path) for k, path in enumerate(splat_paths) if k != index]
+    others = [p[:: max(1, len(p) // OBJECT_VIEW_SAMPLE_POINTS)] for p in others]
+    others = np.concatenate(others) if others else np.zeros((0, 3))
+
+    preferred = np.array(OBJECT_VIEW_FRONT_XY, dtype=np.float64)
+    preferred /= np.linalg.norm(preferred)
+    outward = target[:2] - np.array(SITE.position[:2])
+    if np.linalg.norm(outward) > OBJECT_VIEW_CENTER_M:
+        preferred += outward / np.linalg.norm(outward)
+    preferred_deg = math.degrees(math.atan2(preferred[1], preferred[0]))
+    pitch = math.radians(OBJECT_VIEW_PITCH_DEG)
+    sights = (target, np.array((target[0], target[1], hi[2])))
+
+    def eye_at(azimuth_deg):
+        a = math.radians(azimuth_deg)
+        return target + distance * np.array(
+            (math.cos(a) * math.cos(pitch), math.sin(a) * math.cos(pitch), math.sin(pitch))
+        )
+
+    order = sorted(OBJECT_VIEW_AZIMUTHS_DEG, key=lambda a: (abs(a - preferred_deg), a))
+    clear = [a for a in order if not any(_blocked(eye_at(a), s, others) for s in sights)]
+    eye = eye_at(clear[0] if clear else order[0])
+    return tuple(float(v) for v in eye), tuple(float(v) for v in target)
 
 
 # --- 동작 ---

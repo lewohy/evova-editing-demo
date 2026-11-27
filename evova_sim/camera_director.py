@@ -99,6 +99,7 @@ class Director:
         self._last_eye = None
         self._last_sim_time = None
         self.on_status = None
+        self.manual = False  # 마지막 연출을 사용자가 뷰포트를 움직여 멈췄는지
         # 시나리오에서 이름으로 부르는 함수들 (이름 → 인자 없는 함수). 제어판이 채움.
         self.scripts = {}
 
@@ -193,6 +194,7 @@ class Director:
         self._step = None
         self._last_eye = None
         self._last_sim_time = None
+        self.manual = False
         stream = omni.kit.app.get_app().get_update_event_stream()
         self._sub = stream.create_subscription_to_pop(self._on_update, name="evova camera director")
 
@@ -237,6 +239,7 @@ class Director:
         # 마지막으로 놓은 위치에서 벗어났으면 사용자가 뷰포트를 움직인 것으로 보고 손으로 넘김
         if self._last_eye is not None and (self.camera()[0] - self._last_eye).GetLength() > USER_TAKEOVER_M:
             self.stop("Camera: manual")
+            self.manual = True
             return
         while True:
             if self._step is None:
