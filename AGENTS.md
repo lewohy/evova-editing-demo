@@ -5,7 +5,10 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
 - Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
-- Robot scene: a Franka arm lowers its fingertips onto a 3DGS object and stops where the collider blocks it.
+- Robot scene: a Franka arm picks up a block and lowers it onto a 3DGS object, letting go where the collider blocks it.
+  With the raw collider the block stops in mid-air on floaters; with the edited one it rests on the object's top.
+  Until a captured `.ply` exists, `evova_sim/sample_splat.py` (panel: Sample row) writes a raw/edited pair from an
+  Isaac Sim sample asset: surface splats from the mesh, plus floaters in raw only.
 
 ## Layout
 

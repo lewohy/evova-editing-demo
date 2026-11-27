@@ -6,11 +6,13 @@
 import os
 
 from omni.physx.scripts import physicsUtils
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
 
 WORLD_PATH = "/World"
 PHYSICS_SCENE_PATH = "/World/PhysicsScene"
 GROUND_PATH = "/World/GroundPlane"
+GROUND_MATERIAL_PATH = "/World/Looks/EvovaGround"
+GROUND_ROUGHNESS = 0.85
 SUN_PATH = "/World/Sun"
 ENVIRONMENT_PATH = "/Environment"
 DEFAULT_LIGHT_PATH = "/Environment/defaultLight"
@@ -67,17 +69,17 @@ def clear_stage(stage):
     stage.SetDefaultPrim(world)
 
 
-def add_default_light(stage):
+def add_default_light(stage, exposure=DEFAULT_LIGHT_EXPOSURE):
     light = UsdLux.DistantLight.Define(stage, DEFAULT_LIGHT_PATH)
     light.CreateIntensityAttr(DEFAULT_LIGHT_INTENSITY)
-    light.CreateExposureAttr(DEFAULT_LIGHT_EXPOSURE)
+    light.CreateExposureAttr(exposure)
     light.CreateAngleAttr(DEFAULT_LIGHT_ANGLE)
     UsdGeom.Xformable(light).AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*DEFAULT_LIGHT_ORIENT))
 
 
-def add_sun(stage):
+def add_sun(stage, intensity=SUN_INTENSITY):
     sun = UsdLux.DistantLight.Define(stage, SUN_PATH)
-    sun.CreateIntensityAttr(SUN_INTENSITY)
+    sun.CreateIntensityAttr(intensity)
     UsdGeom.XformCommonAPI(sun).SetRotate(Gf.Vec3f(*SUN_ROTATE_XYZ))
 
 
@@ -85,9 +87,21 @@ def add_physics_scene(stage):
     return UsdPhysics.Scene.Define(stage, PHYSICS_SCENE_PATH).GetPrim()
 
 
-def add_ground(stage, visible):
-    """높이 0에 무한 충돌 평면을 둠. visible이면 회색 바닥도 보임."""
-    physicsUtils.add_ground_plane(stage, GROUND_PATH, "Z", GROUND_SIZE, Gf.Vec3f(0.0), Gf.Vec3f(*GROUND_COLOR))
+def add_ground(stage, visible, matte_color=None):
+    """높이 0에 무한 충돌 평면을 둠. visible이면 회색 바닥도 보임.
+
+    matte_color를 주면 그 색의 무광 재질을 입힘 (재질이 없으면 기본 재질이라 어두운 색을 줘도 밝게 보임).
+    """
+    color = matte_color or GROUND_COLOR
+    physicsUtils.add_ground_plane(stage, GROUND_PATH, "Z", GROUND_SIZE, Gf.Vec3f(0.0), Gf.Vec3f(*color))
+    if matte_color:
+        material = UsdShade.Material.Define(stage, GROUND_MATERIAL_PATH)
+        shader = UsdShade.Shader.Define(stage, f"{GROUND_MATERIAL_PATH}/Shader")
+        shader.CreateIdAttr("UsdPreviewSurface")
+        shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*matte_color))
+        shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(GROUND_ROUGHNESS)
+        material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+        UsdShade.MaterialBindingAPI.Apply(stage.GetPrimAtPath(GROUND_PATH)).Bind(material)
     ground = UsdGeom.Imageable(stage.GetPrimAtPath(GROUND_PATH))
     if visible:
         ground.MakeVisible()

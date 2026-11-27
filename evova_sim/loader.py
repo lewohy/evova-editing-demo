@@ -24,6 +24,7 @@ MODULES = (
     "scene_base",
     "drive_scene",
     "robot_arm",
+    "sample_splat",
     "robot_scene",
     "scene_panel",
 )
