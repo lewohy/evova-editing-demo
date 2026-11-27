@@ -23,10 +23,9 @@ the same motion meets the object's surface. Before and After differ only in the 
   out of the space the hand and forearm sweep for their neighbors.
   Build makes a pile's colliders one after another, each starting an interval after the previous one (panel slider,
   0.5 to 1 s) so several grow at once; each finished collider gets a band of light that sweeps up its wires once.
-  Shift+Build flies the camera through groups of three objects as they start, each seen from a side that no other
-  object blocks (`robot_scene.object_view`): it curves around the objects instead of cutting straight across and keeps
-  drifting while a group builds (the director's `tour` step), then plays the Build scenario. A plain Build click leaves
-  the camera alone.
+  Shift+Build moves the camera to a view of the whole pile from a side the objects do not block
+  (`robot_scene.object_view`), then slowly orbits it until the last collider is attached (the director's `tour` step)
+  and stays there. A plain Build click leaves the camera alone.
   Do not delete and rewrite `.usdc` files that the open stage has loaded: Isaac Sim can crash when it loads a new file at
   the same path. Open another stage first, then rewrite them and open the scene again.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
