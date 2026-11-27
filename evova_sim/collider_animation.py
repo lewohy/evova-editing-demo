@@ -14,13 +14,12 @@
 
 import builtins
 import threading
-import time
 
 import numpy as np
 import omni.kit.app
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from . import display_settings, splat_collider
+from . import demo_clock, display_settings, splat_collider
 
 DEFAULT_DURATION_S = 6.0
 DEFAULT_HOLD_S = 1.0
@@ -276,7 +275,7 @@ class _Animation:
     def begin(self):
         stop_running()
         self._create_preview()
-        self.start = time.time()
+        self.start = demo_clock.now()
         stream = omni.kit.app.get_app().get_update_event_stream()
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova collider animation")
         setattr(builtins, RUNNING_KEY, self)
@@ -284,7 +283,7 @@ class _Animation:
     def _on_update(self, _event):
         if self.done:
             return
-        elapsed = time.time() - self.start
+        elapsed = demo_clock.now() - self.start
         duration = self.options["duration_s"]
         t = min(1.0, elapsed / duration)
         mesh, ids = self._progress_mesh(t)

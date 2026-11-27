@@ -10,6 +10,7 @@ import sys
 
 # 다른 모듈이 쓰는 모듈이 먼저 오도록 둔 순서
 MODULES = (
+    "demo_clock",
     "display_settings",
     "gizmo_wires",
     "display_window",

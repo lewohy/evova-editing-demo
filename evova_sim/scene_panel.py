@@ -12,7 +12,6 @@ Reset은 장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태
 import builtins
 import math
 import os
-import time
 
 import carb
 import carb.input
@@ -28,6 +27,7 @@ from . import (
     camera_editor,
     camera_scenarios,
     collider_animation,
+    demo_clock,
     display_settings,
     display_window,
     drive_scene,
@@ -312,7 +312,7 @@ class Panel:
     def _on_update(self, _event):
         """로딩 막대: 충돌체 계산 중이거나 새 3DGS를 렌더러가 그리는 중일 때 보임."""
         self._update_task()
-        now = time.time()
+        now = demo_clock.now()
         waiting = {v: t for v, t in self.state["warm_until"].items() if t > now}
         frame = self.progress["frame"]
         if self.state.get("busy"):
@@ -369,7 +369,7 @@ class Panel:
                 return
             self.state["alignment"][variant] = alignment
             if fresh:
-                self.state["warm_until"][variant] = time.time() + splat_target.RENDER_WARMUP_S
+                self.state["warm_until"][variant] = demo_clock.now() + splat_target.RENDER_WARMUP_S
             if then:
                 then()
 
@@ -403,7 +403,7 @@ class Panel:
                 del self.loads[variant]
 
         self.prepare(variant, then=show_loaded, failed=failed)
-        return lambda: variant in self.loads or self.state["warm_until"].get(variant, 0.0) > time.time()
+        return lambda: variant in self.loads or self.state["warm_until"].get(variant, 0.0) > demo_clock.now()
 
     def on_reset(self):
         """장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태로 다시 만듦."""

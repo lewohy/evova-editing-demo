@@ -8,7 +8,7 @@
 - "slot": 3DGS 자리(/World/SplatSlot). 자리를 옮기면 같이 따라감
 - "vehicle": 우리 차. 주행 중에는 물리 엔진의 현재 위치와 방향을 씀
 
-시간은 타임라인이 재생 중이면 시뮬레이션 시간, 멈춰 있으면 실제 시간으로 셈.
+시간은 타임라인이 재생 중이면 시뮬레이션 시간, 멈춰 있으면 demo_clock(평소에는 실제 시간, 녹화 중에는 녹화 시간)으로 셈.
 주행 장면은 차의 움직임과 맞고, 타임라인을 멈춘 채 하는 Load와 Build의 연출도 진행됨.
 """
 
@@ -23,6 +23,8 @@ from omni.kit.viewport.utility.camera_state import ViewportCameraState
 from omni.physx import get_physx_interface
 from pxr import Gf, Usd, UsdGeom
 
+from . import demo_clock
+
 SLOT_PATH = "/World/SplatSlot"
 CONTROLLER_KEY = "_evova_cruise_controller"
 DIRECTOR_KEY = "_evova_camera_director"
@@ -32,7 +34,6 @@ FRAMES = ("slot", "vehicle", "world")
 USER_TAKEOVER_M = 0.05
 STOPPED_KMH = 0.5
 MOVING_KMH = 5.0
-DEFAULT_APP_DT = 1.0 / 60.0
 
 
 @dataclass
@@ -98,6 +99,7 @@ class Director:
         self._sub = None
         self._last_eye = None
         self._last_sim_time = None
+        self._last_clock = None
         self.on_status = None
         self.manual = False  # 마지막 연출을 사용자가 뷰포트를 움직여 멈췄는지
         # 시나리오에서 이름으로 부르는 함수들 (이름 → 인자 없는 함수). 제어판이 채움.
@@ -194,6 +196,7 @@ class Director:
         self._step = None
         self._last_eye = None
         self._last_sim_time = None
+        self._last_clock = None
         self.manual = False
         stream = omni.kit.app.get_app().get_update_event_stream()
         self._sub = stream.create_subscription_to_pop(self._on_update, name="evova camera director")
@@ -226,7 +229,10 @@ class Director:
         timeline = omni.timeline.get_timeline_interface()
         if not timeline.is_playing():
             self._last_sim_time = None
-            return event.payload.get("dt", DEFAULT_APP_DT)
+            now = demo_clock.now()
+            last, self._last_clock = self._last_clock, now
+            return 0.0 if last is None else max(0.0, now - last)
+        self._last_clock = None
         now = timeline.get_current_time()
         last, self._last_sim_time = self._last_sim_time, now
         # 재생을 막 시작했거나 처음으로 되감기면 이번 프레임은 시간이 흐르지 않은 것으로 봄

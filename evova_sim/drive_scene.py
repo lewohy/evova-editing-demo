@@ -8,13 +8,12 @@ Controls는 제어판의 주행 줄(속도, Start, Stop)과 주행 컨트롤러�
 
 import json
 import os
-import time
 
 import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, UsdGeom
 
-from . import camera_scenarios, scene_base, splat_target, vehicle_drive
+from . import camera_scenarios, demo_clock, scene_base, splat_target, vehicle_drive
 
 NAME = "drive"
 TITLE = "Drive Scene Demo"
@@ -231,7 +230,7 @@ class Controls:
         drive = self.drive
         if not drive["active"]:
             return False
-        elapsed = time.time() - drive["started"]
+        elapsed = demo_clock.now() - drive["started"]
         # 출발 직후 한 프레임은 타임라인이 아직 멈춰 있음
         if elapsed > 1.0 and not omni.timeline.get_timeline_interface().is_playing():
             drive["active"] = False
@@ -246,7 +245,7 @@ class Controls:
         speed = model.as_float if model.as_float > 0 else load_drive_speed(self.panel.project_root)
         model.set_value(speed)
         vehicle_drive.restart_drive(self.controller, speed)
-        self.drive.update(active=True, moved=False, started=time.time())
+        self.drive.update(active=True, moved=False, started=demo_clock.now())
         return self.running
 
     def stop_drive(self):
