@@ -264,7 +264,9 @@ def generate(project_root, site):
         "normals": normals,
         "colors": colors,
         "scales": np.tile((disk, disk, DISK_THICKNESS_M), (count, 1)),
-        "rotations": _quat_z_to(normals),
+        # Isaac Sim의 3DGS 렌더러는 납작한 가우시안을 로컬 -Z 쪽에서만 그리므로, 로컬 Z를 표면 안쪽으로 향하게 함.
+        # 바깥으로 두면 앞면은 안 보이고 반대쪽 면의 안쪽이 비쳐 보임.
+        "rotations": _quat_z_to(-normals),
         "opacities": np.full(count, SURFACE_OPACITY),
     }
     f_pos, f_col, f_scale, f_opacity = sample_floaters(size, colors, rng)
