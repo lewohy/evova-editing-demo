@@ -13,5 +13,10 @@
   ],
   "wire_style": "mesh",
   "wire_width_px": 1.4999999664723873,
-  "wire_width_mm": 13.539999697357416
+  "wire_width_mm": 6.869999846443534,
+  "glow_color": [
+    0.3,
+    0.95,
+    1.0
+  ]
 }
