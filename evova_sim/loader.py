@@ -30,6 +30,7 @@ MODULES = (
     "robot_scene",
     "gss_client",
     "gss_window",
+    "recorder",
     "scene_panel",
 )
 PACKAGE = "evova_sim"

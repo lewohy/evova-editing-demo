@@ -89,6 +89,15 @@ CAMERA = camera_scenarios.ScenarioSet(
         },
     },
 )
+# Record 버튼이 차례로 누르는 버튼 (제어판 버튼 키, 끝난 뒤 기다릴 초). Raw로 한 번, Edited로 한 번 달림.
+RECORD_STEPS = (
+    ("load_raw", 1.5),
+    ("build", 1.5),
+    ("start", 2.0),
+    ("load_edited", 1.5),
+    ("build", 1.5),
+    ("start", 2.0),
+)
 
 
 # --- 장면 만들기 ---
@@ -259,6 +268,9 @@ class Controls:
         self.stop_drive()
 
     def before_reset(self):
+        self.stop_drive()
+
+    def before_record(self):
         self.stop_drive()
 
     def after_reset(self):

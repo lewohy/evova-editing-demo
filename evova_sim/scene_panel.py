@@ -33,6 +33,7 @@ from . import (
     drive_scene,
     gizmo_wires,
     gss_window,
+    recorder,
     robot_scene,
     splat_target,
     vehicle_drive,
@@ -62,6 +63,11 @@ FREE_KEYS = ("reset",)
 # 카메라 시나리오가 있는 버튼은 은은한 테두리로 구분함 (색은 ABGR, 앞 두 자리가 불투명도)
 CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_radius": 3}
 CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with its camera scenario\nCtrl+Right-click: edit its camera scenario"
+RECORD_KEY = "record"
+RECORD_TOOLTIP = (
+    "Render the demo sequence frame by frame into an MP4 (not real time).\n"
+    "Click again to stop and keep what was recorded."
+)
 
 PANEL_KEY = "_evova_scene_panel"
 # 장면 이름 → 패널 상태 (고른 ply, 보정값). 패널을 다시 띄워도 유지함.
@@ -189,6 +195,8 @@ class Panel:
         self.loads = {}  # variant → 지금 유효한 Load 표식. 다시 누르거나 취소하면 이전 Load는 끝나도 무시함.
         self.controls = None
         self.with_camera = False  # 지금 누른 버튼을 Shift + 클릭했는지 (카메라 시나리오와 함께 실행)
+        self.actions = {}  # 테두리 있는 버튼 키 → 기능
+        self.recorder = None  # 녹화 중이면 recorder.Recorder
 
         self.window = ui.Window(scene.TITLE, width=480, height=390)
         with self.window.frame:
@@ -213,6 +221,8 @@ class Panel:
         print(f"{scene.TITLE} panel ready")
 
     def shutdown(self):
+        if self.recorder:
+            self.recorder.stop()
         if self._sub:
             self._sub.unsubscribe()
             self._sub = None
@@ -260,7 +270,8 @@ class Panel:
         task = self.task
         if task["key"] and not task["running"]():
             task["key"] = task["running"] = None
-        locked = task["key"]
+        # 녹화 중에는 녹화기가 버튼을 누르므로, Record(멈춤)만 남기고 모두 막음
+        locked = RECORD_KEY if self.recorder else task["key"]
         if locked == task["locked"]:
             return
         task["locked"] = locked
@@ -285,20 +296,12 @@ class Panel:
                 self.status("camera", f"Camera: editing '{key}'")
 
         def on_click():
-            # 다른 작업이 진행 중이면 무시함 (버튼도 꺼져 있음). 같은 버튼이면 이전 작업을 취소하고 다시 함.
-            if self.task["key"] and self.task["key"] != key and key not in FREE_KEYS:
+            # 다른 작업이나 녹화가 진행 중이면 무시함 (버튼도 꺼져 있음). 같은 버튼이면 이전 작업을 취소하고 다시 함.
+            if self.recorder or (self.task["key"] and self.task["key"] != key and key not in FREE_KEYS):
                 return
-            shift = pressed["shift"]
-            self.cancel_task()
-            # 시나리오를 먼저 틀어 둠. 기능이 카메라를 직접 움직이면(물체 묶음의 Build) 그것이 시나리오를 대신함.
-            if shift:
-                self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)[key])
-                self.status("camera", f"Camera: playing '{key}'")
-            self.with_camera = shift
-            running = action()
-            if running or shift:
-                self.begin_task(key, running)
+            self.press(key, pressed["shift"])
 
+        self.actions[key] = action
         button = ui.Button(
             text, clicked_fn=on_click, style=CAMERA_BUTTON_STYLE, tooltip=CAMERA_BUTTON_TOOLTIP, **kwargs
         )
@@ -306,6 +309,44 @@ class Panel:
         if key not in FREE_KEYS:
             self.lockable.append((key, button))
         return button
+
+    def press(self, key, with_camera=False):
+        """테두리 있는 버튼 key를 누름 (녹화기도 씀).
+
+        with_camera면 Shift + 클릭처럼 그 버튼의 카메라 시나리오도 재생함.
+        """
+        self.cancel_task()
+        # 시나리오를 먼저 틀어 둠. 기능이 카메라를 직접 움직이면(물체 묶음의 Build) 그것이 시나리오를 대신함.
+        if with_camera:
+            self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)[key])
+            self.status("camera", f"Camera: playing '{key}'")
+        self.with_camera = with_camera
+        running = self.actions[key]()
+        if running or with_camera:
+            self.begin_task(key, running)
+
+    # --- 녹화 ---
+
+    def on_record(self):
+        """장면의 시연 순서(RECORD_STEPS)를 처음부터 녹화함. 녹화 중에 누르면 멈추고 찍은 데까지 저장함."""
+        if self.recorder:
+            self.recorder.stop()
+            self.status("record", "Record: stopping...")
+            return
+        self.cancel_task()
+
+        def done(text):
+            self.recorder = None
+            self.status("record", text)
+
+        self.recorder = recorder.Recorder(self, self.scene.RECORD_STEPS, lambda text: self.status("record", text), done)
+        try:
+            self.recorder.start()
+        except Exception as exc:  # noqa: BLE001 — 시작에 실패하면 알리고 버튼을 다시 풂
+            self.recorder = None
+            self.status("record", f"Record: failed to start ({exc})")
+            return
+        self.status("record", "Record: starting...")
 
     # --- 진행 막대 ---
 
@@ -561,7 +602,10 @@ class Panel:
 
     def _build_ui(self):
         with ui.VStack(spacing=8, height=0):
-            self.camera_button("Reset", "reset", self.on_reset, height=28)
+            with ui.HStack(height=28, spacing=6):
+                self.camera_button("Reset", "reset", self.on_reset)
+                record = ui.Button("Record", width=80, clicked_fn=self.on_record, tooltip=RECORD_TOOLTIP)
+                self.lockable.append((RECORD_KEY, record))
             ui.Separator()
             for variant in splat_target.VARIANTS:
                 with ui.HStack(height=26, spacing=6):
@@ -609,6 +653,7 @@ class Panel:
                 ("collider", "Collider: (current scene)"),
                 *self.controls.STATUS,
                 ("camera", "Camera: framed buttons - Shift+Click = play, Ctrl+Right-click = edit"),
+                ("record", f"Record: saves to {recorder.RECORDINGS_DIR}"),
             ):
                 text = self.pending_status.pop(key, text)
                 self.labels[key] = ui.Label(text, elided_text=True, tooltip=text)

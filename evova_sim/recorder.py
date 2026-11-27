@@ -1,0 +1,264 @@
+"""Record 버튼: 장면의 시연 순서를 프레임마다 렌더링해서 MP4로 저장함.
+
+실시간 화면 녹화가 아님. 프레임마다 시간을 1/FPS만큼 넘기고, 렌더링이 끝나면 뷰포트 화면을 받아 인코더에 넘김.
+GPU가 느리면 녹화가 오래 걸릴 뿐이고, 영상은 끊기지 않고 원래 속도로 나옴.
+- 타임라인은 자동 진행을 끄고 프레임마다 시간을 넘김. 물리는 타임라인 시간을 따라 그만큼 스텝이 돎.
+  (1/120초 스텝이면 프레임마다 4번)
+- 타임라인을 멈춘 채 하는 연출(Load, Build, 카메라 이동)은 demo_clock을 따르므로, demo_clock도 같이 넘김.
+시연 순서는 장면 모듈의 RECORD_STEPS ((제어판 버튼 키, 끝난 뒤 기다릴 초), ...)이고,
+버튼은 Shift + 클릭처럼 카메라 시나리오와 함께 누름. 시작 전에 장면의 Controls.before_record()로 처음 상태를 만듦.
+영상은 data/recordings/<장면>_<날짜시각>.mp4에 저장됨. 프레임 이미지는 파일로 남기지 않고 바로 인코딩함.
+"""
+
+import asyncio
+import ctypes
+import os
+import struct
+import time
+
+import carb
+import carb.settings
+import numpy as np
+import omni.kit.actions.core
+import omni.kit.app
+import omni.timeline
+from omni.kit.viewport.utility import capture_viewport_to_buffer, get_active_viewport
+
+from . import demo_clock
+
+FPS = 30
+RESOLUTION = (1920, 1080)
+# 시간을 넘긴 뒤 화면을 받기 전에 기다리는 업데이트 수. 실시간 RTX의 시간 누적(노이즈 제거 등)이 자리 잡게 함.
+SETTLE_UPDATES = 4
+LEAD_IN_S = 1.0  # 첫 버튼을 누르기 전에 찍는 시간
+STEP_TIMEOUT_S = 600.0  # 버튼 하나가 녹화 시간으로 이만큼 지나도 끝나지 않으면 녹화를 멈춤
+RECORDINGS_DIR = os.path.join("data", "recordings")
+ENCODER_EXTENSION = "omni.videoencoding"
+# 녹화 중에는 비동기 렌더링을 꺼야 받은 화면이 넘긴 시간의 화면과 맞음 (Movie Capture와 같은 설정)
+ASYNC_RENDERING_SETTINGS = ("/app/asyncRendering", "/app/asyncRenderingLowLatency")
+# 녹화 중에 숨길 뷰포트 표시 (격자, 축, 조명과 카메라 아이콘, 선택 윤곽)
+HIDDEN_GUIDES = ("guide/selection", "guide/grid", "guide/axis", "scene/lights", "scene/audio", "scene/cameras")
+MP4_UNKNOWN_DURATION = 0xFFFFFFFF  # 인코더가 프레임 수를 모를 때 남기는 길이 값
+MP4_HEADER_READ_BYTES = 64 * 1024  # moov는 파일 앞쪽 1KB 안에 있음
+
+
+def _encoder():
+    manager = omni.kit.app.get_app().get_extension_manager()
+    if not manager.is_extension_enabled(ENCODER_EXTENSION):
+        manager.set_extension_enabled_immediate(ENCODER_EXTENSION, True)
+    from video_encoding import get_video_encoding_interface
+
+    return get_video_encoding_interface()
+
+
+def _visibility_action():
+    return omni.kit.actions.core.get_action_registry().get_action(
+        "omni.kit.viewport.actions", "toggle_viewport_visibility"
+    )
+
+
+def _bytes_of(capsule, size):
+    """뷰포트 캡처 콜백이 주는 PyCapsule 버퍼를 numpy 배열로 복사함."""
+    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
+    get_pointer.restype = ctypes.POINTER(ctypes.c_byte * size)
+    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+    return np.frombuffer(get_pointer(capsule, None).contents, dtype=np.uint8).copy()
+
+
+def _boxes(data, start, end):
+    """MP4 상자들 (종류, 내용 시작, 끝)."""
+    i = start
+    while i + 8 <= end:
+        size, kind = struct.unpack(">I4s", data[i : i + 8])
+        header = 8
+        if size == 1:
+            size, header = struct.unpack(">Q", data[i + 8 : i + 16])[0], 16
+        elif size == 0:
+            size = end - i
+        if size < header:
+            return
+        yield kind, i + header, i + size
+        i += size
+
+
+def _fix_duration(path, frames):
+    """인코더가 프레임 수를 모른 채 시작하면 MP4 길이를 자리표시 값으로 남기므로, 찍은 프레임 수로 고쳐 씀.
+
+    영상은 조각(fragmented) MP4이고 길이는 moov 안의 mvhd, tkhd, mdhd에만 있음. 자리표시 값인 곳만 고침.
+    """
+    with open(path, "r+b") as f:
+        data = f.read(MP4_HEADER_READ_BYTES)
+        moov = next(((c, e) for kind, c, e in _boxes(data, 0, len(data)) if kind == b"moov"), None)
+        if moov is None or moov[1] > len(data):
+            return False
+        patches = []
+        movie_scale = FPS
+
+        def walk(start, end):
+            nonlocal movie_scale
+            for kind, c, e in _boxes(data, start, end):
+                v1 = data[c] == 1
+                if kind in (b"mvhd", b"mdhd"):
+                    scale_at, at = (c + 20, c + 24) if v1 else (c + 12, c + 16)
+                    scale = struct.unpack(">I", data[scale_at : scale_at + 4])[0]
+                    if kind == b"mvhd":
+                        movie_scale = scale
+                    patches.append((at, 8 if v1 else 4, scale))
+                elif kind == b"tkhd":
+                    patches.append((c + 28 if v1 else c + 20, 8 if v1 else 4, None))
+                elif kind in (b"trak", b"mdia"):
+                    walk(c, e)
+
+        walk(*moov)
+        for at, size, scale in patches:
+            fmt = ">Q" if size == 8 else ">I"
+            if struct.unpack(fmt, data[at : at + size])[0] != MP4_UNKNOWN_DURATION:
+                continue
+            f.seek(at)
+            f.write(struct.pack(fmt, round(frames * (scale or movie_scale) / FPS)))
+    return True
+
+
+def format_duration(seconds):
+    return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
+
+
+class Recorder:
+    """녹화 한 번. panel은 scene_panel.Panel이고, press(key)로 버튼을 누르고 task로 진행 중인지 봄."""
+
+    def __init__(self, panel, steps, on_status, on_done):
+        self.panel = panel
+        self.steps = list(steps)
+        self.on_status = on_status
+        self.on_done = on_done
+        self.cancelled = False
+        self.frames = 0
+        name = f"{panel.scene.NAME}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+        self.path = os.path.join(panel.project_root, RECORDINGS_DIR, name)
+        self._restore = []
+
+    def start(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.encoder = _encoder()
+        if not self.encoder.start_encoding(self.path, float(FPS), 0, True):
+            raise RuntimeError(f"Video encoder failed to start ({self.path})")
+        self._prepare_viewport()
+        self.panel.controls.before_record()
+        demo_clock.hold()
+        asyncio.ensure_future(self._run())
+
+    def stop(self):
+        """다음 프레임에서 멈추고 그때까지 찍은 영상을 저장함."""
+        self.cancelled = True
+
+    # --- 뷰포트 설정 ---
+
+    def _prepare_viewport(self):
+        self.viewport = get_active_viewport()
+        settings = carb.settings.get_settings()
+        resolution = tuple(self.viewport.resolution)
+        self._restore.append(lambda: setattr(self.viewport, "resolution", resolution))
+        self.viewport.resolution = RESOLUTION
+        for key in ASYNC_RENDERING_SETTINGS:
+            value = settings.get(key)
+            if value:
+                settings.set_bool(key, False)
+                self._restore.append(lambda k=key: settings.set_bool(k, True))
+        action = _visibility_action()
+        if action:
+            hidden = action.execute(keys=HIDDEN_GUIDES, viewport_api=self.viewport, visible=False)
+            if hidden:
+                self._restore.append(lambda: action.execute(keys=hidden, viewport_api=self.viewport, visible=True))
+
+    def _restore_viewport(self):
+        for restore in reversed(self._restore):
+            try:
+                restore()
+            except Exception as exc:  # noqa: BLE001 — 하나가 실패해도 나머지는 되돌림
+                carb.log_warn(f"[evova] Recorder restore failed: {exc}")
+        self._restore = []
+
+    # --- 녹화 ---
+
+    def _advance(self, seconds):
+        demo_clock.advance(seconds)
+        timeline = omni.timeline.get_timeline_interface()
+        if timeline.is_playing():
+            # 버튼이 재생을 새로 시작하면 자동 진행이 다시 켜질 수 있으므로 프레임마다 끔
+            timeline.set_auto_update(False)
+            timeline.set_current_time(timeline.get_current_time() + seconds)
+
+    async def _capture(self):
+        frame = {}
+
+        def on_capture(capsule, size, width, height, _format):
+            frame["data"], frame["size"] = _bytes_of(capsule, size), (width, height)
+
+        await capture_viewport_to_buffer(self.viewport, on_capture).wait_for_result(completion_frames=0)
+        if "data" not in frame:
+            raise RuntimeError("Viewport capture returned no image")
+        width, height = frame["size"]
+        if not self.encoder.encode_next_frame_from_buffer(frame["data"], width, height):
+            raise RuntimeError("Video encoder rejected a frame")
+        self.frames += 1
+
+    def _next_step(self, state):
+        """시연 순서를 진행함. 다 끝났으면 False."""
+        now = demo_clock.now()
+        if state["running"]:
+            if self.panel.task["key"]:
+                if now - state["started"] > STEP_TIMEOUT_S:
+                    raise RuntimeError(f"step '{state['key']}' did not finish in {STEP_TIMEOUT_S:.0f} s")
+                return True
+            state["running"] = False
+            state["until"] = now + state["hold"]
+        if now < state["until"]:
+            return True
+        if state["index"] + 1 == len(self.steps):
+            return False
+        state["index"] += 1
+        state["key"], state["hold"] = self.steps[state["index"]]
+        state["running"], state["started"] = True, now
+        self.panel.press(state["key"], with_camera=True)
+        return True
+
+    def _status(self, state):
+        step = f"step {state['index'] + 1}/{len(self.steps)} {state['key']}" if state["key"] else "lead-in"
+        self.on_status(f"Record: {format_duration(self.frames / FPS)} recorded ({step}) - press Record to stop")
+
+    async def _run(self):
+        app = omni.kit.app.get_app()
+        state = {"index": -1, "key": None, "hold": 0.0, "running": False, "started": 0.0}
+        state["until"] = demo_clock.now() + LEAD_IN_S
+        error = None
+        try:
+            while not self.cancelled and self._next_step(state):
+                self._advance(1.0 / FPS)
+                for _ in range(SETTLE_UPDATES):
+                    await app.next_update_async()
+                await self._capture()
+                self._status(state)
+        except Exception as exc:  # noqa: BLE001 — 실패해도 찍은 데까지 저장하고 설정을 되돌림
+            error = str(exc)
+            carb.log_error(f"[evova] Recording failed: {exc}")
+        finally:
+            self.encoder.finalize_encoding()
+            # 멈추거나 실패하면 진행 중인 시연도 멈춤 (그대로 두면 실시간으로 이어서 돎)
+            if self.cancelled or error:
+                self.panel.controls.on_stop()
+            timeline = omni.timeline.get_timeline_interface()
+            timeline.set_auto_update(True)
+            demo_clock.release()
+            self._restore_viewport()
+        try:
+            _fix_duration(self.path, self.frames)
+        except OSError as exc:
+            carb.log_warn(f"[evova] Could not fix the video length in {self.path}: {exc}")
+        length = format_duration(self.frames / FPS)
+        saved = os.path.relpath(self.path, self.panel.project_root)
+        if error:
+            self.on_done(f"Record: failed ({error}) - {length} saved to {saved}")
+        elif self.cancelled:
+            self.on_done(f"Record: stopped - {length} saved to {saved}")
+        else:
+            self.on_done(f"Record: done - {length} saved to {saved}")

@@ -162,6 +162,15 @@ CAMERA = camera_scenarios.ScenarioSet(
         "home": {"steps": [_move("slot", (1.5, -1.6, 1.1), (-0.25, 0.0, 0.25), 1.5)]},
     },
 )
+# Record 버튼이 차례로 누르는 버튼 (제어판 버튼 키, 끝난 뒤 기다릴 초). Raw로 한 번, Edited로 한 번 분류함.
+RECORD_STEPS = (
+    ("load_raw", 1.5),
+    ("build", 1.5),
+    ("sort", 2.0),
+    ("load_edited", 1.5),
+    ("build", 1.5),
+    ("sort", 2.0),
+)
 
 
 # --- 장면 만들기 ---
@@ -916,6 +925,10 @@ class Controls:
         self.stop_robot()
 
     def before_reset(self):
+        self.stop_robot()
+
+    def before_record(self):
+        """녹화 시작 전: 팔을 멈추고 물체를 더미 자리로 되돌림."""
         self.stop_robot()
 
     def after_reset(self):
