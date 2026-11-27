@@ -6,17 +6,23 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 - Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
 - Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic), glass first.
-  Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider, and `Sort` lowers the
-  open gripper around each one, grasps it, and puts it in its bin. The finger width where the fingers stop is compared with
-  the object's real width: with raw colliders, floaters above an object stop the hand in mid-air, floaters on its sides make
-  the grip too loose so it slips and falls (glass breaks), and missing see-through glass lets the fingers close past the
-  surface (glass breaks). With edited colliders every object reaches its bin. Each object (3DGS and collider) is a kinematic
-  body that follows the hand while held.
+  Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider. `Sort` finds a grasp
+  on each object's collider of the shown variant (`evova_sim/grasp.py`), so a wrong raw collider gives a wrong grasp.
+  It lowers the open gripper there, grasps the object, and puts it in its bin. The finger width where the fingers stop is
+  compared with where they should stop on the real object, the same object's edited 3DGS surface (read from its `.ply`).
+  With raw colliders, floaters above an object make the robot grasp them instead (nothing to lift), floaters on its sides
+  make the grip too loose so it slips and falls (glass breaks), and missing see-through glass lets the fingers close past
+  the surface (glass breaks). With edited colliders every object reaches its bin. The grasp search and the motion have no
+  randomness, so the same 3DGS and colliders give the same result every run. Each object (3DGS and collider) is a
+  kinematic body that follows the hand while held.
   A pile is a folder of `.ply` files, one per object, all in the same coordinates, with a `pile.json` that gives each object's
-  category, grasp point, real width and whether it is fragile (format in `evova_sim/sample_splat.py`).
+  label, category and whether it is fragile (format in `evova_sim/sample_splat.py`).
   Until a captured pile exists, `evova_sim/sample_splat.py` (panel: Sample row) writes a raw/edited sample pile:
   glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
-  with one raw flaw per object.
+  with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
+  out of the space the hand and forearm sweep for their neighbors.
+  Do not delete and rewrite `.usdc` files that the open stage has loaded: Isaac Sim can crash when it loads a new file at
+  the same path. Open another stage first, then rewrite them and open the scene again.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
 
 ## Layout
