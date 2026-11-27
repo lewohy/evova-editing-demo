@@ -101,6 +101,11 @@ the same motion meets the object's surface. Before and After differ only in the 
 - `.vscode/settings.json` lists Isaac Sim module paths under `python.analysis.extraPaths` as `${workspaceFolder}/isaac-sim/...`.
   After an Isaac Sim upgrade, copy the list again from the install's `.vscode/settings.json`, because extension versions change.
 - The work PC has 8 GB VRAM, below the 10 GB minimum. Keep scenes small; final recording should use a bigger GPU.
+- With a large 3DGS in the stage (the drive scene's car), any structural change (defining, activating or referencing a
+  prim, anywhere in the stage) stalls the next frame for about 0.5 s; attribute changes do not. Keep such changes to
+  few frames, and have animations limit how much time one frame may advance (as `collider_animation.MAX_FRAME_S` does).
+- Do not run long NumPy calls that hold the GIL (for example `np.unique(axis=0)`) on a background thread: the UI freezes
+  just as if they ran on the main thread.
 
 ### Running code in the live app
 
