@@ -6,7 +6,7 @@
 import os
 
 from omni.physx.scripts import physicsUtils
-from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdPhysics
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics
 
 WORLD_PATH = "/World"
 PHYSICS_SCENE_PATH = "/World/PhysicsScene"
@@ -50,6 +50,14 @@ def clear_stage(stage):
         for child in world.GetChildren() if world else ():
             if child.GetPath() != PHYSICS_SCENE_PATH:
                 stage.RemovePrim(child.GetPath())
+        # 재생했던 장면은 세션 레이어에도 /World 아래 값이 남아서, 루트 레이어에서 지워도 타입 없는 빈 prim으로 남음.
+        # 그러면 다시 만들 때 이미 있는 것으로 보고 위치를 쓰지 않으므로 세션 레이어의 값도 지움.
+        session = stage.GetSessionLayer()
+        world_spec = session.GetPrimAtPath(WORLD_PATH)
+        with Usd.EditContext(stage, session):
+            for child in list(world_spec.nameChildren) if world_spec else ():
+                if child.path != PHYSICS_SCENE_PATH:
+                    stage.RemovePrim(child.path)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     stage.SetTimeCodesPerSecond(TIME_CODES_PER_SECOND)
