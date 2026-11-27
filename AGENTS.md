@@ -21,6 +21,8 @@ the same motion meets the object's surface. Before and After differ only in the 
   glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
   with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
   out of the space the hand and forearm sweep for their neighbors.
+  Shift+Build on a pile moves the camera to each object while its collider is built, from a side that no other object
+  blocks (`robot_scene.object_view`), then plays the Build scenario. A plain Build click leaves the camera alone.
   Do not delete and rewrite `.usdc` files that the open stage has loaded: Isaac Sim can crash when it loads a new file at
   the same path. Open another stage first, then rewrite them and open the scene again.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
