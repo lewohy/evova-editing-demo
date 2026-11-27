@@ -1,16 +1,18 @@
 """분리수거 더미 샘플 3DGS를 만듦 (실제 촬영한 3DGS가 준비되기 전에 시연 흐름을 돌려 보기 위함).
 
 물체마다 ply 하나를 <data>/raw/<더미>/, <data>/edited/<더미>/에 같은 이름으로 쓰고 (물체 묶음, splat_target 참고),
-물체 정보(분류, 집을 곳, 깨지는지)는 같은 폴더의 pile.json에 씀.
+물체 정보는 같은 폴더의 pile.json에 씀: {"objects": {물체 이름: {"label", "category", "fragile"}}}.
+집을 곳은 적지 않음. 로봇이 충돌체를 보고 정함 (grasp, robot_scene 참고).
 유리병과 유리 단지는 회전체 모양을 직접 만들고, 캔과 플라스틱 병은 Isaac Sim 샘플 에셋(YCB)의 표면을 씀.
-메시 표면에 색을 입힌 납작한 가우시안을 고르게 뿌림.
+메시 표면에 색을 입힌 납작한 가우시안을 고르게 뿌림. 시드가 고정이라 다시 만들어도 같은 점이 나옴.
 
 - edited: 표면 가우시안만 있음. EVOVA로 잡티를 지우고 유리 표면을 되살린 결과에 해당함.
-- raw: 물체마다 실제 3DGS에서 흔한 결함을 하나씩 넣음 (FLAWS).
-  - top_floaters: 윗면 위에 뜬 덩어리. 손이 물체에 닿기 전에 허공에서 막힘.
+- raw: 물체마다 실제 3DGS에서 흔한 결함을 하나씩 넣음 (PileObject.flaw).
+  - top_floaters: 윗면 위에 뜬 덩어리. 로봇이 덩어리를 물체 윗부분으로 알고 그 높이에서 쥐어서 물체를 못 집음.
   - side_fuzz: 손가락이 닿는 양옆 면에 낀 보풀. 충돌체가 물체보다 두꺼워서 손가락이 덜 닫힘.
     들고 가다 미끄러져 떨어짐.
-  - transparent: 유리가 비쳐서 가우시안이 거의 투명함. 충돌체에서 빠져서 손가락이 유리를 지나 닫힘 (실제로는 깨짐).
+  - transparent: 유리가 비쳐서 가우시안이 거의 투명함. 충돌체에는 안의 잼만 남아서 로봇이 잼 굵기로 쥐려 하고,
+    손가락이 유리를 지나 닫힘 (실제로는 깨짐).
 """
 
 import io
@@ -23,7 +25,7 @@ import numpy as np
 import omni.client
 from pxr import Usd, UsdGeom, UsdShade
 
-from . import splat_target
+from . import grasp, splat_target
 
 NAME = "sample_recycling_pile"
 LABEL = "recycling pile"
@@ -36,7 +38,7 @@ SEED = 7
 # 회전체 단면 (반지름 m, 높이 m). 바닥 가운데에서 시작해 위로 올라감.
 # 손가락 안쪽 면은 끝부터 손바닥까지 모두 물체에 닿을 수 있는데, 윗부분이 끝보다 두꺼움.
 # 그래서 손가락 윗부분이 먼저 닿으면 폭을 잘못 잼. 병 입구는 목보다 굵지 않게 두고, 단지는 뚜껑 없이 둠.
-# 단지 라벨은 불투명해서 raw에서도 충돌체에 남지만, 손가락이 닿는 높이보다 아래에 있음.
+# 단지 안에는 잼이 남아 있음. 불투명해서 raw에서도 충돌체에 남고, 유리보다 가늘고 낮음.
 BOTTLE_PROFILE = (
     (0.0, 0.0),
     (0.028, 0.0),
@@ -48,12 +50,12 @@ BOTTLE_PROFILE = (
     (0.009, 0.23),
 )
 JAR_PROFILE = ((0.0, 0.0), (0.03, 0.0), (0.033, 0.006), (0.033, 0.08), (0.03, 0.088), (0.027, 0.088))
-JAR_LABEL_PROFILE = ((0.0335, 0.012), (0.0335, 0.04))
+JAM_PROFILE = ((0.0, 0.006), (0.022, 0.006), (0.022, 0.06), (0.0, 0.06))
 LATHE_SEGMENTS = 48
 GREEN_GLASS = (0.12, 0.38, 0.16)
 BROWN_GLASS = (0.32, 0.16, 0.05)
 CLEAR_GLASS = (0.72, 0.82, 0.8)
-LABEL_COLOR = (0.86, 0.82, 0.7)
+JAM_COLOR = (0.45, 0.06, 0.08)
 
 
 @dataclass(frozen=True)
@@ -83,17 +85,17 @@ _CAN = {"category": "can", "fragile": False}
 _PLASTIC = {"category": "plastic", "fragile": False}
 OBJECTS = (
     PileObject("green_bottle", "green glass bottle", **_GLASS, shape="bottle", stand=False,
-               position=(-0.14, 0.02), yaw_deg=10.0, flaw="side_fuzz", color=GREEN_GLASS),
+               position=(-0.17, 0.08), yaw_deg=10.0, flaw="side_fuzz", color=GREEN_GLASS),
     PileObject("brown_bottle", "brown glass bottle", **_GLASS, shape="bottle", stand=True,
-               position=(0.0, 0.15), yaw_deg=0.0, flaw="top_floaters", color=BROWN_GLASS),
+               position=(0.16, 0.16), yaw_deg=0.0, flaw="top_floaters", color=BROWN_GLASS),
     PileObject("glass_jar", "glass jar", **_GLASS, shape="jar", stand=True,
-               position=(0.13, 0.05), yaw_deg=0.0, flaw="transparent", color=CLEAR_GLASS),
+               position=(0.0, 0.07), yaw_deg=0.0, flaw="transparent", color=CLEAR_GLASS),
     PileObject("soup_can", "soup can", **_CAN, shape="005_tomato_soup_can.usd", stand=False,
-               position=(0.02, -0.05), yaw_deg=15.0, flaw=None),
+               position=(-0.17, -0.12), yaw_deg=15.0, flaw=None),
     PileObject("mustard_bottle", "mustard bottle", **_PLASTIC, shape="006_mustard_bottle.usd", stand=True,
-               position=(0.15, -0.13), yaw_deg=30.0, flaw="top_floaters"),
+               position=(0.18, -0.15), yaw_deg=30.0, flaw="top_floaters"),
     PileObject("meat_can", "potted meat can", **_CAN, shape="010_potted_meat_can.usd", stand=True,
-               position=(-0.1, -0.16), yaw_deg=-20.0, flaw=None),
+               position=(0.02, -0.13), yaw_deg=-20.0, flaw=None),
 )  # fmt: skip
 
 # 표면 가우시안 (m)
@@ -104,14 +106,6 @@ DISK_THICKNESS_M = 0.0003
 SURFACE_OPACITY = 0.98
 GLASS_OPACITY = 0.9
 TRANSPARENT_OPACITY = 0.3  # 충돌체에 쓰는 불투명도 기준(splat_collider.DEFAULT_OPACITY_MIN)보다 낮음
-
-# 집을 곳: 손끝 점(TCP)을 윗면에서 이만큼 아래에 두되 바닥에서 MIN_GRASP_TCP_M보다는 높게 둠
-GRASP_DEPTH_M = 0.03
-MIN_GRASP_TCP_M = 0.025
-# 손가락이 닿는 높이 범위 (TCP 기준, 손가락 끝에서 손바닥까지). 이 범위에서 가장 넓은 폭을 물체 폭으로 봄.
-GRIP_BAND_M = (-0.009, 0.038)
-MAX_GRIP_WIDTH_M = 0.072  # 그리퍼가 다 벌리면 8cm이므로 여유를 둠
-ROUND_RATIO = 0.8  # 단면의 좁은 쪽 분산이 넓은 쪽의 이 비율보다 크면 둥근 단면으로 봄
 
 # raw 결함
 TOP_CLUSTER_ABOVE_M = 0.03  # 덩어리 중심을 윗면에서 이만큼 위에 둠
@@ -249,7 +243,7 @@ def object_parts(obj):
     if obj.shape == "bottle":
         parts = [lathe(BOTTLE_PROFILE, obj.color, True)]
     elif obj.shape == "jar":
-        parts = [lathe(JAR_PROFILE, obj.color, True), lathe(JAR_LABEL_PROFILE, LABEL_COLOR, False)]
+        parts = [lathe(JAR_PROFILE, obj.color, True), lathe(JAM_PROFILE, JAM_COLOR, False)]
     else:
         parts = read_asset(obj.shape)
     # YCB 에셋은 눕혀 있고 회전체는 서 있음. 둘 다 X축으로 90도 돌려 세우거나 눕힘.
@@ -324,32 +318,11 @@ def sample_object(parts, rng, transparent):
     }
 
 
-def grasp_of(positions):
-    """표면 점으로 집을 곳을 정함. (TCP 위치 x, y, z, 손 Z축 회전 도, 손가락 사이 폭 m, 손가락 방향 단위 벡터).
-
-    손가락은 손이 안 돌았을 때 Y축으로 벌어지므로, 손가락이 닿는 높이에서 단면이 가장 좁은 방향으로 손을 돌림.
-    """
-    top = positions[:, 2].max()
-    z = max(top - GRASP_DEPTH_M, MIN_GRASP_TCP_M)
-    band = positions[(positions[:, 2] > z + GRIP_BAND_M[0]) & (positions[:, 2] < z + GRIP_BAND_M[1]), :2]
-    center = band.mean(axis=0)
-    w, v = np.linalg.eigh(np.cov((band - center).T))
-    minor, major = v[:, int(np.argmin(w))], v[:, int(np.argmax(w))]
-    if w.min() > ROUND_RATIO * w.max():
-        # 둥근 단면은 가장 좁은 방향이 아무렇게나 나오므로 손을 돌리지 않음
-        minor, major = np.array((0.0, 1.0)), np.array((1.0, 0.0))
-    along_minor, along_major = (band - center) @ minor, (band - center) @ major
-    width = float(along_minor.max() - along_minor.min())
-    middle = center + minor * (along_minor.max() + along_minor.min()) / 2
-    middle += major * (along_major.max() + along_major.min()) / 2
-    yaw = math.degrees(math.atan2(-minor[0], minor[1]))
-    yaw = (yaw + 90.0) % 180.0 - 90.0  # 손가락은 양쪽이 같으므로 -90~90도로 맞춤
-    return (float(middle[0]), float(middle[1]), float(z)), yaw, width, minor, major
-
-
 def flaw_floaters(obj, positions, colors, grasp, rng):
-    """raw에 더할 floater. (위치, 색, 크기 m, 불투명도) 배열. 결함이 없으면 None."""
-    (x, y, z), _yaw, width, minor, major = grasp
+    """raw에 더할 floater. (위치, 색, 크기 m, 불투명도) 배열. 결함이 없으면 None.
+
+    grasp는 edited 표면으로 정한 집을 곳 (grasp.Grasp)."""
+    (x, y, z), width, minor, major = grasp.position, grasp.width_m, grasp.minor, grasp.major
     if obj.flaw == "top_floaters":
         direction = rng.normal(size=(TOP_CLUSTER_COUNT, 3))
         direction /= np.linalg.norm(direction, axis=1, keepdims=True)
@@ -449,23 +422,16 @@ def generate(project_root, site):
     for obj in OBJECTS:
         parts = object_parts(obj)
         edited = sample_object(parts, rng, transparent=False)
-        grasp = grasp_of(edited["positions"])
-        position, yaw, width = grasp[:3]
-        if width > MAX_GRIP_WIDTH_M:
-            raise RuntimeError(f"{obj.name} is {width * 100:.1f} cm wide where the gripper holds it (too wide)")
+        edited_grasp = grasp.plan(edited["positions"])
+        if edited_grasp.width_m > grasp.MAX_GRIP_WIDTH_M:
+            width_cm = edited_grasp.width_m * 100
+            raise RuntimeError(f"{obj.name} is {width_cm:.1f} cm wide where the gripper holds it (too wide)")
         raw = sample_object(parts, rng, transparent=obj.flaw == "transparent")
         plys["edited"][obj.name] = edited
         plys["raw"][obj.name] = with_floaters(
-            raw, flaw_floaters(obj, edited["positions"], edited["colors"], grasp, rng)
+            raw, flaw_floaters(obj, edited["positions"], edited["colors"], edited_grasp, rng)
         )
-        pile[obj.name] = {
-            "label": obj.label,
-            "category": obj.category,
-            "fragile": obj.fragile,
-            "grasp": [round(v, 4) for v in position],
-            "yaw_deg": round(yaw, 1),
-            "width_m": round(width, 4),
-        }
+        pile[obj.name] = {"label": obj.label, "category": obj.category, "fragile": obj.fragile}
     written = 0
     for variant, objects in plys.items():
         folder = os.path.join(splat_target.variant_dir(project_root, site, variant), NAME)

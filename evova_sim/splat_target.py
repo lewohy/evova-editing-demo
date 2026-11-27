@@ -52,6 +52,8 @@ SPLAT_UP_AXIS = "Z"  # 메타데이터만 장면과 맞춤 (점 좌표는 원본
 CONVERTING_SUFFIX = "_splat.converting.usdc"
 # 변환 중인 .usdc 경로 → 끝나면 부를 콜백들. 모듈을 다시 불러와도 유지되도록 builtins에 둠.
 CONVERTING_KEY = "_evova_converting"
+# ply 속성 형식 → numpy 형식
+PLY_TYPES = {"float": "f4", "float32": "f4", "double": "f8", "uchar": "u1", "uint8": "u1", "int": "i4", "uint": "u4"}
 
 # 안 쓰는 3DGS를 치워 두는 위치 (자리 기준, m)
 PARK_OFFSET = (0.0, 0.0, -1000.0)
@@ -234,6 +236,16 @@ def apply_alignment(stage, variant, alignment):
     align.AddTranslateOp(opSuffix="center").Set(Gf.Vec3d(-alignment.center_x, -alignment.ground_y, -alignment.center_z))
 
 
+def alignment_matrix(alignment):
+    """apply_alignment가 Align prim에 거는 변환 (Gf.Matrix4d, 행 벡터 방식).
+
+    장면에 불리지 않은 ply의 점을 옮길 때 씀.
+    """
+    stage = Usd.Stage.CreateInMemory()
+    apply_alignment(stage, VARIANTS[0], alignment)
+    return UsdGeom.Xformable(stage.GetPrimAtPath(align_path(VARIANTS[0]))).GetLocalTransformation()
+
+
 def splat_arrays(stage, variant):
     """불린 모든 splat의 위치와 불투명도 (물체 묶음이면 모두 이어 붙임. 묶음은 좌표계가 같음)."""
     prims = [stage.GetPrimAtPath(p) for p in splat_paths(stage, variant)]
@@ -358,6 +370,30 @@ def show(stage, variant):
 
 
 # --- 불러오기 ---
+
+
+def read_ply_points(ply_path):
+    """3DGS ply의 (위치 N x 3, 불투명도 0~1) 배열. 장면에 불리지 않은 ply를 읽을 때 씀 (이진 little endian만 읽음)."""
+    with open(ply_path, "rb") as f:
+        header = []
+        while not header or header[-1] != "end_header":
+            line = f.readline()
+            if not line:
+                raise RuntimeError(f"{ply_path}: no end_header")
+            header.append(line.decode("ascii").strip())
+        if "format binary_little_endian 1.0" not in header:
+            raise RuntimeError(f"{ply_path}: only binary little endian ply is supported")
+        fields, count = [], 0
+        for line in header:
+            words = line.split()
+            if words[:2] == ["element", "vertex"]:
+                count = int(words[2])
+            elif words[0] == "property":
+                fields.append((words[2], "<" + PLY_TYPES[words[1]]))
+        data = np.frombuffer(f.read(), dtype=np.dtype(fields), count=count)
+    positions = np.column_stack([data[axis] for axis in "xyz"]).astype(np.float64)
+    opacities = 1.0 / (1.0 + np.exp(-data["opacity"].astype(np.float64)))  # ply에는 로짓으로 들어 있음
+    return positions, opacities
 
 
 def convert(ply_path, usdc_path):

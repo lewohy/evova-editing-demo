@@ -24,6 +24,7 @@ MODULES = (
     "scene_base",
     "drive_scene",
     "robot_arm",
+    "grasp",
     "sample_splat",
     "robot_scene",
     "gss_client",

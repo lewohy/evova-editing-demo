@@ -1,15 +1,19 @@
 """로봇 장면 (Robot Scene Demo): 분리수거장의 쓰레기 더미에서 Franka 팔이 3DGS 물체를 하나씩 집어 분류함에 넣음.
 
 더미는 물체 묶음(splat_target 참고)이고, 물체마다 3DGS와 충돌체가 따로 있음.
-물체 정보(분류, 집을 곳, 실제 폭, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
+물체 정보(분류, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 분류함, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
 
-Sort는 물체마다 손가락을 벌린 채 집을 곳 위에서 곧게 내려가 손가락을 닫고, 들어서 그 분류의 상자에 넣음.
-손가락이 멈춘 폭을 pile.json의 실제 폭과 비교해서 결과를 정함.
-- 내려가다 막힘: 충돌체가 물체보다 위로 부풀어 손이 허공에서 막힘 (집지 못함).
+Sort는 지금 보이는 variant의 충돌체 표면으로 물체마다 집을 곳을 정함 (grasp.plan).
+로봇은 충돌체를 물체로 알고 움직이므로, raw 충돌체가 틀리면 집을 곳도 틀림.
+물체마다 손가락을 벌린 채 집을 곳 위에서 곧게 내려가 손가락을 닫고, 들어서 그 분류의 상자에 넣음.
+손가락이 멈춘 폭을 실제 물체(같은 이름의 edited 3DGS 표면)에서 손가락이 멈춰야 할 폭과 비교해서 결과를 정함.
+- 내려가다 막힘: 충돌체가 손이 지나갈 자리까지 부풀어 손이 허공에서 막힘.
+- 손가락 사이에 실제 물체가 없음: 물체 위에 뜬 floater를 물체로 알고 쥠 (집지 못함).
 - 실제 폭보다 넓게 멈춤: 충돌체 보풀을 쥔 것이라 덜 쥐어짐. 들고 가다 미끄러져 떨어지고, 깨지는 물체면 깨짐.
 - 실제 폭보다 좁게 멈춤: 충돌체에 빈 곳(비치는 유리 등)이 있어 손가락이 물체 표면을 지나 닫힘. 깨지는 물체면 깨짐.
 Raw 충돌체는 floater와 빈 곳 때문에 여러 물체에서 실패하고, Edited는 모두 분류함에 넣음.
+집을 곳 계산과 동작에는 무작위 요소가 없어서, 같은 3DGS와 충돌체면 매번 같은 결과가 나옴.
 물체는 3DGS와 충돌체를 담은 키네마틱 강체이고, 집은 동안 손을 따라 움직임.
 실제 3DGS가 없으면 Sample 줄의 버튼이 샘플 더미를 만듦 (sample_splat).
 
@@ -26,7 +30,7 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 
-from . import camera_scenarios, robot_arm, sample_splat, scene_base, splat_target
+from . import camera_scenarios, grasp, robot_arm, sample_splat, scene_base, splat_collider, splat_target
 
 NAME = "robot"
 TITLE = "Robot Scene Demo"
@@ -42,7 +46,7 @@ SITE = splat_target.Site(
     data_dir=os.path.join("data", "robot"),
     position=(0.5, 0.0, 0.0),
     yaw_deg=0.0,
-    marker_size=(0.4, 0.42, 0.05),
+    marker_size=(0.48, 0.42, 0.05),
     object_length_m=0.4,
     collider_alpha_m=0.04,
     collider_voxel_m=0.01,
@@ -110,6 +114,7 @@ RETRACT_S = 0.8
 LOOSE_TOLERANCE_M = 0.004
 CRUSH_TOLERANCE_M = 0.006
 SLIP_AFTER = 0.4  # 덜 쥔 물체는 상자로 가는 길의 이 비율에서 미끄러져 떨어짐
+EMPTY_GRIP_M = 0.005  # 손가락이 이보다 좁게 닫히면 아무것도 쥐지 않은 것임
 GRAVITY_M_S2 = 9.81
 # 손가락 관절 (panda_finger_joint2는 joint1을 따라 움직임). 값은 손가락 하나가 가운데에서 떨어진 거리.
 FINGER_JOINT = "panda_hand/panda_finger_joint1"
@@ -518,7 +523,7 @@ class Controls:
     # --- 분류 ---
 
     def _pile(self):
-        """지금 보이는 더미의 물체들 [(prim 경로, 정보 dict)] (분류 순서). 더미가 아니면 None."""
+        """지금 보이는 더미의 (묶음 이름, 물체들 [(prim 경로, 정보 dict)]) (분류 순서). 더미가 아니면 None."""
         stage = self.panel.stage()
         shown = splat_target.shown_variant(stage)
         name = splat_target.loaded_name(stage, shown) if shown else None
@@ -533,11 +538,53 @@ class Controls:
             if path in paths and data.get("category") in BINS:
                 objects.append((path, {"name": obj, **data}))
         order = {c: i for i, c in enumerate(CATEGORY_ORDER)}
-        return sorted(objects, key=lambda item: order.get(item[1]["category"], len(order)))
+        return name, sorted(objects, key=lambda item: order.get(item[1]["category"], len(order)))
 
     def _slot_matrix(self):
         slot = self.panel.stage().GetPrimAtPath(splat_target.SLOT_PATH)
         return UsdGeom.Xformable(slot).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+
+    @staticmethod
+    def _transform(points, matrix):
+        """점들(N x 3)에 Gf 행렬(행 벡터 방식)을 적용함."""
+        m = np.array(matrix)
+        return points @ m[:3, :3] + m[3, :3]
+
+    def _collider_points(self, path):
+        """물체 충돌체 표면의 월드 좌표 점들. 충돌체가 없으면 None."""
+        mesh_prim = self.panel.stage().GetPrimAtPath(
+            f"{path}/{splat_target.COLLIDER_NAME}/{splat_collider.COLLIDER_MESH_NAME}"
+        )
+        if not mesh_prim or not mesh_prim.IsActive():
+            return None
+        mesh = UsdGeom.Mesh(mesh_prim)
+        vertices = np.asarray(mesh.GetPointsAttr().Get(), dtype=np.float64)
+        triangles = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)  # 충돌체는 모두 삼각형임
+        world = UsdGeom.XformCache(Usd.TimeCode.Default()).GetLocalToWorldTransform(mesh_prim)
+        return grasp.mesh_points(self._transform(vertices, world), triangles)
+
+    def _truth_points(self, pile_name, path, info):
+        """같은 물체의 edited 3DGS 표면(실제 물체)의 월드 좌표 점들. edited 묶음이 없으면 None.
+
+        edited ply를 파일에서 바로 읽으므로 edited를 불러오지 않아도 됨.
+        edited의 좌표 보정을 지금 보이는 variant의 Align 대신 넣어서 같은 자리에 놓음.
+        """
+        root = self.panel.project_root
+        ply_path = splat_target.object_files(root, SITE, "edited", pile_name, info["name"])[0]
+        alignment = splat_target.load_alignment(splat_target.asset_files(root, SITE, "edited", pile_name)[2])
+        if not os.path.exists(ply_path) or alignment is None:
+            return None
+        positions, opacities = splat_target.read_ply_points(ply_path)
+        points = positions[opacities >= splat_collider.DEFAULT_OPACITY_MIN]
+        stage = self.panel.stage()
+        cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+        splat = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(f"{path}/{splat_target.SPLAT_PRIM_NAME}"))
+        align_prim = stage.GetPrimAtPath(Sdf.Path(path).GetParentPath())
+        align = cache.GetLocalToWorldTransform(align_prim)
+        variant_root = cache.GetLocalToWorldTransform(align_prim.GetParent())
+        # Gf는 행 벡터 방식이라 월드 = splat 로컬 x (Align 아래 변환) x edited 보정 x variant 자리
+        to_world = splat * align.GetInverse() * splat_target.alignment_matrix(alignment) * variant_root
+        return self._transform(points, to_world)
 
     def on_sort(self):
         """더미의 물체를 하나씩 집어 분류함에 넣음."""
@@ -547,30 +594,43 @@ class Controls:
         if not splat_target.shown_variant(stage):
             self.say("load a 3DGS pile first")
             return None
-        objects = self._pile()
-        if objects is None:
+        pile = self._pile()
+        if pile is None:
             self.say("the loaded 3DGS is not a pile (load a folder with pile.json)")
             return None
+        pile_name, objects = pile
         if not objects:
             self.say("no objects with a known category in pile.json")
             return None
         # 팔과 물체를 처음 자리로 되돌리고 시작함 (물체 강체는 재생 전에 붙여야 함)
         self.stop_robot()
+        seen = [self._collider_points(path) for path, _info in objects]
+        if all(points is None for points in seen):
+            self.say("build the colliders first (the robot finds grasps on them)")
+            return None
         ensure_object_bodies(stage)
         self._ensure_playing()
-        slot = self._slot_matrix()
-        slot_yaw = math.degrees(math.atan2(slot.GetRow(0)[1], slot.GetRow(0)[0]))
+        floor_z = float(self._slot_matrix().ExtractTranslation()[2])
         self.results = []
         spots = {}
         self.motions = []
-        for path, info in objects:
-            grasp_world = slot.Transform(Gf.Vec3d(*info["grasp"]))
+        for (path, info), points in zip(objects, seen, strict=True):
+            label = info.get("label", info["name"])
+            plan = grasp.plan(points, floor_z) if points is not None else None
+            if plan is None:
+                self.motions.append(self._skip(info, "unseen", f"could not find the {label} in its collider"))
+                continue
+            if plan.width_m > grasp.MAX_GRIP_WIDTH_M:
+                text = f"the {label} looks {plan.width_m * 100:.1f} cm wide - too wide to grasp"
+                self.motions.append(self._skip(info, "skipped", text))
+                continue
+            truth = self._truth_points(pile_name, path, info)
             spot = spots.get(info["category"], 0)
             spots[info["category"]] = spot + 1
-            plan = self._plan_object(path, info, grasp_world, info.get("yaw_deg", 0.0) + slot_yaw, spot)
-            if plan is None:
+            motions = self._plan_object(path, info, plan, truth, floor_z, spot)
+            if motions is None:
                 return None
-            self.motions.extend(plan)
+            self.motions.extend(motions)
         self.motions.append(_Do(lambda _c: self._report()))
         self.motions.append(_JointMove(robot_arm.HOME.copy(), HOME_S))
         return self.running
@@ -588,27 +648,46 @@ class Controls:
                 return yaw
         return None
 
-    def _plan_object(self, path, info, grasp_world, yaw, spot):
-        """물체 하나를 집어 상자에 넣는 동작 목록. 손이 닿지 않으면 상태 줄에 알리고 None."""
+    def _skip(self, info, kind, text):
+        """집으러 가지 않는 물체의 결과를 차례가 오면 남기는 동작."""
+
+        def record(_c):
+            self.results.append((info, kind))
+            self.say(text)
+
+        return _Do(record, RELEASE_WAIT_S)
+
+    def _plan_object(self, path, info, plan, truth, floor_z, spot):
+        """물체 하나를 plan(충돌체로 정한 집을 곳)대로 집어 상자에 넣는 동작 목록. 손이 닿지 않으면 알리고 None.
+
+        truth는 실제 물체 표면 점 (edited). 손가락을 닫은 뒤 그 표면에서 손가락이 멈춰야 할 폭과 비교함.
+        없으면 충돌체가 맞다고 보고 plan의 폭과 비교함.
+        """
         label = info.get("label", info["name"])
-        grasp = self.arm.to_base(grasp_world)
-        above = grasp + (0.0, 0.0, max(PICK_ABOVE_M, TRAVEL_Z_M - grasp_world[2]))
+        grasp_world = Gf.Vec3d(*plan.position)
+        yaw = plan.yaw_deg
+        real = grasp.gap_at(truth, plan) if truth is not None else plan.width_m  # None이면 손가락 사이에 물체가 없음
+        truth_top = float(truth[:, 2].max()) if truth is not None and len(truth) else None
+        grasp_base = self.arm.to_base(grasp_world)
+        above = grasp_base + (0.0, 0.0, max(PICK_ABOVE_M, TRAVEL_Z_M - grasp_world[2]))
         bin_label, (bx, by) = BINS[info["category"]]
         dx, dy = BIN_SPOTS_M[spot % len(BIN_SPOTS_M)]
         bin_spot = Gf.Vec3d(bx + dx, by + dy, 0.0)
         # 상자 바닥 위에 물체 바닥이 오도록 놓음 (더미의 물체는 모두 바닥에 놓여 있었음)
         bin_above = self.arm.to_base(bin_spot + Gf.Vec3d(0.0, 0.0, TRAVEL_Z_M))
-        put_down = self.arm.to_base(bin_spot + Gf.Vec3d(0.0, 0.0, BIN_FLOOR_M + DROP_CLEARANCE_M + info["grasp"][2]))
+        put_down = self.arm.to_base(
+            bin_spot + Gf.Vec3d(0.0, 0.0, BIN_FLOOR_M + DROP_CLEARANCE_M + (grasp_world[2] - floor_z))
+        )
         # 손가락은 양쪽이 같아서 180도 돌린 방향으로 잡아도 같음.
         # 집을 때와 내려놓을 때 각각 손목이 회전 한도를 넘지 않는 방향을 고르고, 집는 방향은 덜 돌아가는 쪽을 먼저 봄.
         bin_yaw = self._reachable_yaw((bin_above, put_down), PUT_DOWN_YAWS_DEG, robot_arm.HOME)
         flipped = yaw - 180.0 if yaw > 0 else yaw + 180.0
         yaws = sorted((yaw, flipped), key=lambda y: abs(y - (bin_yaw or 0.0)))
-        yaw = self._reachable_yaw((above, grasp), yaws, self.arm.command)
+        yaw = self._reachable_yaw((above, grasp_base), yaws, self.arm.command)
         if None in (yaw, bin_yaw):
             self.say(f"the {label} or its bin is out of reach")
             return None
-        descend = _Descend(grasp[:2], grasp[2], f"Robot: lowering the gripper around the {label}...")
+        descend = _Descend(grasp_base[:2], grasp_base[2], f"Robot: lowering the gripper around the {label}...")
         state = {}
 
         def result(kind, text):
@@ -634,8 +713,24 @@ class Controls:
             if state.get("open_gap") is None or gap is None:
                 return []
             width = 2 * FINGER_OPEN_M - (state["open_gap"] - gap)  # 손가락 사이 폭
-            real = info.get("width_m", width)
             fragile = info.get("fragile", False)
+            if real is None:
+                # 충돌체로 정한 곳의 손가락 사이에 실제 물체가 없음 (물체 위에 뜬 floater를 쥠)
+                fingertip_z = grasp_world[2] - FINGER_BELOW_TCP_M
+                if width < EMPTY_GRIP_M:
+                    text = f"missed the {label} - nothing between the fingers"
+                elif truth_top is not None and fingertip_z > truth_top:
+                    text = (
+                        f"closed on floaters {(fingertip_z - truth_top) * 100:.1f} cm above the {label} "
+                        "- nothing to lift"
+                    )
+                else:
+                    text = f"closed on floaters beside the {label} - nothing to lift"
+                return [
+                    _Do(lambda _c: result("missed", text), RELEASE_WAIT_S),
+                    _Do(lambda c: c.set_fingers(FINGER_OPEN_M), RELEASE_WAIT_S),
+                    _Linear(above, yaw, RETRACT_S),
+                ]
             if width < real - CRUSH_TOLERANCE_M:
                 # 충돌체에 빈 곳이 있어 손가락이 물체 표면을 지나 닫힘
                 verb = "broke" if fragile else "crushed"
