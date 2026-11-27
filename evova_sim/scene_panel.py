@@ -565,6 +565,8 @@ class Panel:
                 self.director.play_spec(spec)
 
         def tour():
+            if not follow["on"]:
+                return  # 장면에 object_view가 없거나(주행 장면) 그냥 Build를 누른 경우
             view = object_view(stage, splats, list(range(count)))
             if view is None:
                 return
