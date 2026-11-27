@@ -58,10 +58,10 @@ OBJECT_VIEW_GROUP = 3  # Shift + Build로 물체 묶음을 만들 때 카메라�
 # 묶음 간격이 짧으면 이동 시간을 그 간격의 OBJECT_VIEW_MOVE_FRACTION 비율로 줄임.
 # 묶음을 보는 동안에는 다음 묶음 쪽으로 OBJECT_VIEW_DRIFT_DEG만큼 돌며 거리를 OBJECT_VIEW_PUSH 비율만큼 좁힘.
 # 그래서 카메라가 멈추지 않고 이어서 움직임.
-OBJECT_VIEW_MOVE_S = 1.4
-OBJECT_VIEW_MOVE_FRACTION = 0.6
-OBJECT_VIEW_DRIFT_DEG = 8.0
-OBJECT_VIEW_PUSH = 0.08
+OBJECT_VIEW_MOVE_S = 2.0
+OBJECT_VIEW_MOVE_FRACTION = 0.8
+OBJECT_VIEW_DRIFT_DEG = 20.0
+OBJECT_VIEW_PUSH = 0.12
 OBJECT_VIEW_MIN_DRIFT_S = 0.2  # 묶음을 보는 시간이 이보다 짧으면 흐르는 시점을 넣지 않음
 # 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
 METHODS = ("convex", "alpha", "voxel")
