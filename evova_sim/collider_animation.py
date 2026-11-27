@@ -10,6 +10,7 @@
 
 미리보기는 세션 레이어에 그려서 장면 파일에 저장되지 않고, 끝나면 지움.
 앱 업데이트 이벤트로 프레임마다 진행하므로 호출은 바로 돌아오고 애니메이션은 뒤에서 진행됨.
+여러 물체의 애니메이션이 동시에 돌 수 있음 (물체마다 미리보기 prim이 따로 있음).
 """
 
 import builtins
@@ -32,24 +33,40 @@ PREVIEW_MESH_COLOR = (1.0, 0.2, 0.8)
 GLOW_S = 0.8
 GLOW_FRACTION = 0.4
 CONVEX_INITIAL_POINTS = 64
-RUNNING_KEY = "_evova_collider_animation"
+RUNNING_KEY = "_evova_collider_animations"
 PENDING_KEY = "_evova_collider_pending"
 # convex 미리보기는 매 프레임 껍질을 다시 계산하므로 점 수를 이만큼으로 줄여서 씀 (최종 충돌체는 전체 점으로 계산)
 PREVIEW_HULL_MAX_POINTS = 20000
 
 
-def stop_running():
-    """진행 중인 애니메이션이 있으면 멈추고 미리보기를 지움."""
+def _running():
+    """진행 중인 애니메이션 목록 (모듈을 다시 불러와도 유지되도록 builtins에 둠)."""
     running = getattr(builtins, RUNNING_KEY, None)
-    if running:
-        running.finish(attach=False)
+    if running is None:
+        running = []
+        setattr(builtins, RUNNING_KEY, running)
+    return running
+
+
+def _pending_token():
+    """지금 유효한 계산 표식. cancel()이 바꾸면 그 전에 시작한 계산 결과는 버려짐."""
+    token = getattr(builtins, PENDING_KEY, None)
+    if token is None:
+        token = object()
+        setattr(builtins, PENDING_KEY, token)
+    return token
+
+
+def stop_running():
+    """진행 중인 애니메이션을 모두 멈추고 미리보기를 지움."""
+    for animation in list(_running()):
+        animation.finish(attach=False)
 
 
 def cancel():
-    """계산 중이거나 애니메이션 중인 Build를 취소함. 이전 충돌체는 그대로 남음."""
+    """계산 중이거나 애니메이션 중인 Build를 모두 취소함. 이전 충돌체는 그대로 남음."""
     # 계산 결과는 PENDING_KEY 표식이 바뀌었는지 보고 버려짐 (계산 중에는 이전 충돌체를 건드리지 않음)
-    if hasattr(builtins, PENDING_KEY):
-        delattr(builtins, PENDING_KEY)
+    setattr(builtins, PENDING_KEY, object())
     stop_running()
 
 
@@ -164,8 +181,8 @@ class _Animation:
         if self.gizmo:
             from . import gizmo_wires
 
-            gizmo_wires.debug_draw().clear_points()
-            gizmo_wires.set_overlay(None)
+            gizmo_wires.set_points(self.splat_path, None)
+            gizmo_wires.set_overlay(self.splat_path, None)
 
     def _progress_mesh(self, t):
         """지금 보일 메시와 그 정점들의 전체 번호 (convex는 splat 점 번호, 나머지는 최종 메시 정점 번호)."""
@@ -206,10 +223,9 @@ class _Animation:
         world = (np.c_[corners, np.ones(len(corners))] @ self.to_world)[:, :3]
         settings = self.settings
         size = float(settings.wire_width_px * display_settings.POINT_WIDTH_SCALE)
-        draw = gizmo_wires.debug_draw()
-        draw.clear_points()
-        draw.draw_points(
-            [tuple(p) for p in world.tolist()], [(*settings.wire_color, 1.0)] * len(world), [size] * len(world)
+        gizmo_wires.set_points(
+            self.splat_path,
+            ([tuple(p) for p in world.tolist()], [(*settings.wire_color, 1.0)] * len(world), [size] * len(world)),
         )
 
     def _glow_segments(self, mesh, ids, now):
@@ -247,9 +263,13 @@ class _Animation:
     def _draw_glow(self, start, end):
         """빛나는 부분을 단계로 나눠 정점 쪽은 밝고 굵게, 바깥은 와이어 색에 가깝고 가늘게 그림."""
         levels = len(display_settings.GLOW_LEVELS)
-        pieces = [
-            (start + (end - start) * (k / levels), start + (end - start) * ((k + 1) / levels)) for k in range(levels)
-        ]
+        self._draw_levels(
+            [(start + (end - start) * (k / levels), start + (end - start) * ((k + 1) / levels)) for k in range(levels)]
+        )
+
+    def _draw_levels(self, pieces):
+        """단계별 선분 [(시작점 배열, 끝점 배열), ...]을 그림 (0단계가 가장 밝고 굵음). 좌표는 splat 로컬임."""
+        levels = len(display_settings.GLOW_LEVELS)
         if not self.gizmo:
             with self._session():
                 for level, path in enumerate(self.glow_paths):
@@ -270,15 +290,18 @@ class _Animation:
             lines[1].extend(tuple(p) for p in (np.c_[b, np.ones(len(b))] @ self.to_world)[:, :3].tolist())
             lines[2].extend([color] * len(a))
             lines[3].extend([width] * len(a))
-        gizmo_wires.set_overlay(lines)
+        gizmo_wires.set_overlay(self.splat_path, lines)
 
     def begin(self):
-        stop_running()
+        # 같은 물체의 이전 애니메이션만 멈춤 (다른 물체는 동시에 돌 수 있음)
+        for other in list(_running()):
+            if other.splat_path == self.splat_path:
+                other.finish(attach=False)
         self._create_preview()
         self.start = demo_clock.now()
         stream = omni.kit.app.get_app().get_update_event_stream()
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova collider animation")
-        setattr(builtins, RUNNING_KEY, self)
+        _running().append(self)
 
     def _on_update(self, _event):
         if self.done:
@@ -307,8 +330,8 @@ class _Animation:
             self.sub.unsubscribe()
             self.sub = None
         self._remove_preview()
-        if getattr(builtins, RUNNING_KEY, None) is self:
-            delattr(builtins, RUNNING_KEY)
+        if self in _running():
+            _running().remove(self)
         if not attach:
             # 취소되면 비활성화해 둔 이전 충돌체를 되살림
             old = self.stage.GetPrimAtPath(
@@ -345,18 +368,20 @@ def animate_splat_collider(
     on_done=None,
     on_ready=None,
     on_error=None,
+    exclusive=True,
 ):
     """충돌체를 계산한 뒤 생성 과정을 duration_s 동안 보여주고, hold_s 뒤에 최종 충돌체를 붙임. 바로 돌아옴.
 
     계산(alpha는 수 초)은 백그라운드 스레드에서 해서 그동안 화면이 멈추지 않게 함.
     계산이 끝나면 메인 스레드에서 on_ready(animation)를 부르고 애니메이션을 시작함.
-    계산 중에 다시 부르면 이전 계산 결과는 버림.
+    exclusive면 진행 중인 계산과 애니메이션을 모두 취소하고 시작함.
+    여러 물체를 동시에 만들 때는 exclusive=False로 부르고, 취소는 cancel()로 함.
     """
-    stop_running()
+    if exclusive:
+        cancel()
     # USD 읽기만 메인 스레드에서 하고, 점 거르기와 솎기, 충돌체 계산은 백그라운드에서 함
     arrays = splat_collider.read_splat_arrays(stage, splat_path)
-    token = object()
-    setattr(builtins, PENDING_KEY, token)
+    token = _pending_token()
     result = {}
 
     def work():
@@ -400,8 +425,7 @@ def animate_splat_collider(
             return
         holder["sub"].unsubscribe()
         if getattr(builtins, PENDING_KEY, None) is not token:
-            return  # 그 사이 다른 Build가 시작됨
-        delattr(builtins, PENDING_KEY)
+            return  # 그 사이 취소되었거나 다른 Build가 시작됨
         if "error" in result:
             if on_error:
                 on_error(result["error"])

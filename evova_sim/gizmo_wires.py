@@ -36,15 +36,40 @@ def mark_dirty():
         manager.dirty = True
 
 
-def set_overlay(lines):
-    """와이어와 함께 그릴 선 (월드 시작점, 끝점, RGBA 색, 픽셀 굵기 목록). None이면 지움.
+def set_overlay(owner, lines):
+    """owner(예: 충돌체를 만드는 물체 경로)가 와이어와 함께 그릴 선 (월드 시작점, 끝점, RGBA 색, 픽셀 굵기 목록).
 
-    debug_draw의 선 지우기는 모든 선을 지우므로, 다른 모듈의 선(빛나는 선)도 이 관리자가 같이 그림.
+    None이면 그 owner의 선을 지움. debug_draw의 선 지우기는 모든 선을 지우므로,
+    다른 모듈의 선(빛나는 선)도 이 관리자가 owner별로 모아 같이 그림.
+    여러 물체의 애니메이션이 동시에 돌아도 서로 지우지 않음.
     """
     manager = getattr(builtins, MANAGER_KEY, None)
     if manager:
-        manager.overlay = lines
+        _set(manager.overlays, owner, lines)
         manager.dirty = True
+
+
+def set_points(owner, points):
+    """owner가 그릴 점 (월드 위치, RGBA 색, 픽셀 크기 목록). None이면 지움. 선과 같은 이유로 관리자가 모아 그림."""
+    manager = getattr(builtins, MANAGER_KEY, None)
+    if manager:
+        _set(manager.points, owner, points)
+        manager.dirty = True
+
+
+def _set(table, owner, value):
+    if value is None:
+        table.pop(owner, None)
+    else:
+        table[owner] = value
+
+
+def _merge(groups, count):
+    merged = tuple([] for _ in range(count))
+    for group in groups:
+        for target, extra in zip(merged, group, strict=True):
+            target.extend(extra)
+    return merged
 
 
 class GizmoWires:
@@ -52,7 +77,8 @@ class GizmoWires:
         self.draw = debug_draw()
         self.dirty = True
         self.signature = None
-        self.overlay = None
+        self.overlays = {}  # owner → 선 (set_overlay)
+        self.points = {}  # owner → 점 (set_points)
         self.frame = 0
         stream = omni.kit.app.get_app().get_update_event_stream()
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova gizmo wires")
@@ -62,6 +88,7 @@ class GizmoWires:
             self.sub.unsubscribe()
             self.sub = None
         self.draw.clear_lines()
+        self.draw.clear_points()
 
     def _wires(self, stage):
         """그려야 할 와이어 prim 목록. 비활성 prim은 PrimRange가 건너뜀."""
@@ -118,10 +145,13 @@ class GizmoWires:
                 [(*settings.wire_color, 1.0)] * n,
                 [float(settings.wire_width_px)] * n,
             )
-        if self.overlay:
-            lines = tuple(base + extra for base, extra in zip(lines, self.overlay, strict=True))
+        lines = _merge((lines, *self.overlays.values()), 4)
         if lines[0]:
             self.draw.draw_lines(*lines)
+        self.draw.clear_points()
+        points = _merge(self.points.values(), 3)
+        if points[0]:
+            self.draw.draw_points(*points)
 
 
 def start():

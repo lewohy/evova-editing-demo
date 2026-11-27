@@ -126,11 +126,12 @@ FINGERS = ("panda_leftfinger", "panda_rightfinger")
 # 손이 아래를 보는 방향 (준비 자세의 손 방향). 이때 손가락은 월드 Y축으로 벌어짐.
 DOWN = robot_arm.fk(robot_arm.HOME)[:3, :3]
 
-# 충돌체를 만들 때(Shift + Build) 물체마다 카메라를 옮겨 보여주는 시점.
+# 충돌체를 만들 때(Shift + Build) 함께 만드는 물체들로 카메라를 옮겨 보여주는 시점.
 # 바라보는 방향(위에서 본 물체에서 카메라 쪽 각도)은 로봇이 없는 앞쪽(+X)과 더미 바깥쪽 사이를 먼저 고름.
 # 그 방향에서 다른 물체가 시선을 가리면 OBJECT_VIEW_AZIMUTHS_DEG 중 가리지 않는 가장 가까운 방향으로 바꿈.
 OBJECT_VIEW_PITCH_DEG = 40.0
-OBJECT_VIEW_DISTANCE_PER_SIZE = 1.8  # 카메라 거리 = 물체 크기(대각선) x 이 값, 최소 OBJECT_VIEW_MIN_DISTANCE_M
+# 카메라 거리 = 보여줄 물체들의 크기(대각선) x OBJECT_VIEW_DISTANCE_PER_SIZE, 최소 OBJECT_VIEW_MIN_DISTANCE_M
+OBJECT_VIEW_DISTANCE_PER_SIZE = 1.8
 OBJECT_VIEW_MIN_DISTANCE_M = 0.35
 OBJECT_VIEW_AZIMUTHS_DEG = tuple(range(-120, 121, 15))  # 0도가 +X. 로봇이 있는 -X 쪽은 팔이 가려서 뺌.
 OBJECT_VIEW_FRONT_XY = (1.0, -1.0)  # 기본 방향 (Build 시나리오와 같은 쪽)
@@ -259,19 +260,23 @@ def _blocked(eye, target, points):
     return bool((np.linalg.norm(points - (eye + t[:, None] * line), axis=1) < OBJECT_VIEW_CLEARANCE_M).any())
 
 
-def object_view(stage, splat_paths, index):
-    """물체 묶음의 index번 물체가 잘 보이는 카메라 (eye, target) 월드 좌표. 제어판이 충돌체를 만들 때 부름.
+def object_view(stage, splat_paths, indices):
+    """물체 묶음에서 indices번 물체들이 함께 잘 보이는 카메라 (eye, target) 월드 좌표. 제어판이 충돌체를 만들 때 부름.
 
-    물체 가운데와 윗부분을 보는 시선을 다른 물체가 가리지 않는 방향을 고름. 무작위 요소가 없음.
+    각 물체의 가운데와 윗부분을 보는 시선을 나머지 물체가 가리지 않는 방향을 고름. 무작위 요소가 없음.
     """
-    points = _splat_world_points(stage, splat_paths[index])
-    if len(points) == 0:
+    shown = [_splat_world_points(stage, splat_paths[i]) for i in indices]
+    shown = [p for p in shown if len(p)]
+    if not shown:
         return None
-    lo = np.percentile(points, OBJECT_VIEW_PERCENTILE, axis=0)
-    hi = np.percentile(points, 100.0 - OBJECT_VIEW_PERCENTILE, axis=0)
+    ranges = [
+        (np.percentile(p, OBJECT_VIEW_PERCENTILE, axis=0), np.percentile(p, 100.0 - OBJECT_VIEW_PERCENTILE, axis=0))
+        for p in shown
+    ]
+    lo, hi = np.min([r[0] for r in ranges], axis=0), np.max([r[1] for r in ranges], axis=0)
     target = (lo + hi) / 2
     distance = max(float(np.linalg.norm(hi - lo)) * OBJECT_VIEW_DISTANCE_PER_SIZE, OBJECT_VIEW_MIN_DISTANCE_M)
-    others = [_splat_world_points(stage, path) for k, path in enumerate(splat_paths) if k != index]
+    others = [_splat_world_points(stage, path) for k, path in enumerate(splat_paths) if k not in indices]
     others = [p[:: max(1, len(p) // OBJECT_VIEW_SAMPLE_POINTS)] for p in others]
     others = np.concatenate(others) if others else np.zeros((0, 3))
 
@@ -282,7 +287,7 @@ def object_view(stage, splat_paths, index):
         preferred += outward / np.linalg.norm(outward)
     preferred_deg = math.degrees(math.atan2(preferred[1], preferred[0]))
     pitch = math.radians(OBJECT_VIEW_PITCH_DEG)
-    sights = (target, np.array((target[0], target[1], hi[2])))
+    sights = [s for a, b in ranges for s in ((a + b) / 2, np.array(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[2])))]
 
     def eye_at(azimuth_deg):
         a = math.radians(azimuth_deg)
