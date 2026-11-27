@@ -1,6 +1,7 @@
 """충돌체 표시(면, 와이어프레임)의 색과 굵기 설정.
 
-설정은 scenes/display_settings.json에 저장해서 녹화할 때마다 같은 모양이 나오게 함.
+설정은 장면마다 scenes/<장면>_display_settings.json에 저장해서 녹화할 때마다 같은 모양이 나오게 함.
+장면마다 물체 크기가 달라서 (차와 작은 상자) 와이어 굵기 같은 값을 따로 둠.
 apply()는 재질과 장면의 와이어프레임에 설정을 바로 반영함.
 """
 
@@ -12,7 +13,7 @@ from dataclasses import asdict, dataclass, fields
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-SETTINGS_FILE = os.path.join("scenes", "display_settings.json")
+SETTINGS_FILE = os.path.join("scenes", "{scene}_display_settings.json")
 CURRENT_KEY = "_evova_display_settings"
 WIRE_NAME = "Wire"
 SEARCH_ROOT = "/World/SplatSlot"
@@ -49,12 +50,12 @@ def set_current(settings):
     setattr(builtins, CURRENT_KEY, settings)
 
 
-def settings_path(project_root):
-    return os.path.join(project_root, SETTINGS_FILE)
+def settings_path(project_root, scene):
+    return os.path.join(project_root, SETTINGS_FILE.format(scene=scene))
 
 
-def load(project_root):
-    path = settings_path(project_root)
+def load(project_root, scene):
+    path = settings_path(project_root, scene)
     if not os.path.exists(path):
         return DisplaySettings()
     with open(path, encoding="utf-8") as f:
@@ -64,8 +65,8 @@ def load(project_root):
     return DisplaySettings(**values)
 
 
-def save(project_root, settings):
-    with open(settings_path(project_root), "w", encoding="utf-8") as f:
+def save(project_root, scene, settings):
+    with open(settings_path(project_root, scene), "w", encoding="utf-8") as f:
         json.dump(asdict(settings), f, indent=2)
 
 

@@ -1,0 +1,17 @@
+{
+  "fill_color": [
+    1.0,
+    0.2,
+    0.8
+  ],
+  "fill_opacity": 0.25,
+  "wire_visible": true,
+  "wire_color": [
+    0.9343630075454712,
+    1.0,
+    0.0
+  ],
+  "wire_style": "mesh",
+  "wire_width_px": 1.0,
+  "wire_width_mm": 0.6
+}

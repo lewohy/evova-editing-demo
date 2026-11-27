@@ -165,9 +165,9 @@ class Panel:
         self.director = camera_director.get_director(project_root)
         self.director.on_status = lambda text: self.status("camera", text)
         # 표시 설정(충돌체 색, 와이어 굵기)을 불러와 장면에 맞춤
-        self.display = display_settings.load(project_root)
-        display_settings.set_current(self.display)
-        display_settings.apply(stage, self.display)
+        display = display_settings.load(project_root, scene.NAME)
+        display_settings.set_current(display)
+        display_settings.apply(stage, display)
         # 와이어프레임을 기즈모처럼 그리는 관리자 (표시 방식이 gizmo일 때만 그림)
         gizmo_wires.start()
 
@@ -407,7 +407,8 @@ class Panel:
         timeline.commit()
         stage = self.stage()
         self.scene.build(stage, self.project_root)
-        display_settings.apply(stage, self.display)
+        # 표시 설정 창에서 바꾼 값이 current()에 있으므로 그것을 씀
+        display_settings.apply(stage, display_settings.current())
         self.state["warm_until"].clear()
         self.controls.after_reset()
         self.status("splat", "3DGS: none (press Load)")
@@ -443,6 +444,9 @@ class Panel:
                 self.prepare(variant)
 
         combo.model.add_item_changed_fn(changed)
+
+    def on_display(self):
+        display_window.show_window(self.project_root, self.scene.NAME, self.scene.TITLE)
 
     def on_refresh(self):
         # 드롭다운 항목을 지우고 다시 넣으면 레이아웃이 어긋나서, 드롭다운을 통째로 다시 만듦
@@ -534,7 +538,7 @@ class Panel:
                 ui.Spacer(width=70)
                 self.lock(ui.Button("Refresh list", clicked_fn=self.on_refresh))
                 self.lock(ui.Button("Flip up/down", clicked_fn=self.on_flip))
-                ui.Button("Display...", clicked_fn=lambda: display_window.show_window(self.project_root))
+                ui.Button("Display...", clicked_fn=self.on_display)
             progress = self.progress
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:
