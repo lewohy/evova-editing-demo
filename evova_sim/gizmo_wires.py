@@ -36,11 +36,23 @@ def mark_dirty():
         manager.dirty = True
 
 
+def set_overlay(lines):
+    """와이어와 함께 그릴 선 (월드 시작점, 끝점, RGBA 색, 픽셀 굵기 목록). None이면 지움.
+
+    debug_draw의 선 지우기는 모든 선을 지우므로, 다른 모듈의 선(빛나는 선)도 이 관리자가 같이 그림.
+    """
+    manager = getattr(builtins, MANAGER_KEY, None)
+    if manager:
+        manager.overlay = lines
+        manager.dirty = True
+
+
 class GizmoWires:
     def __init__(self):
         self.draw = debug_draw()
         self.dirty = True
         self.signature = None
+        self.overlay = None
         self.frame = 0
         stream = omni.kit.app.get_app().get_update_event_stream()
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova gizmo wires")
@@ -96,17 +108,20 @@ class GizmoWires:
             world = (np.c_[pts, np.ones(len(pts))] @ m)[:, :3]
             starts.append(world[0::2])
             ends.append(world[1::2])
-        if not starts:
-            return
-        a, b = np.concatenate(starts), np.concatenate(ends)
-        n = len(a)
-        color = (*settings.wire_color, 1.0)
-        self.draw.draw_lines(
-            [tuple(p) for p in a.tolist()],
-            [tuple(p) for p in b.tolist()],
-            [color] * n,
-            [float(settings.wire_width_px)] * n,
-        )
+        lines = ([], [], [], [])
+        if starts:
+            a, b = np.concatenate(starts), np.concatenate(ends)
+            n = len(a)
+            lines = (
+                [tuple(p) for p in a.tolist()],
+                [tuple(p) for p in b.tolist()],
+                [(*settings.wire_color, 1.0)] * n,
+                [float(settings.wire_width_px)] * n,
+            )
+        if self.overlay:
+            lines = tuple(base + extra for base, extra in zip(lines, self.overlay, strict=True))
+        if lines[0]:
+            self.draw.draw_lines(*lines)
 
 
 def start():

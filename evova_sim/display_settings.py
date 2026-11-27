@@ -1,4 +1,4 @@
-"""충돌체 표시(면, 와이어프레임, 생성 과정의 점)의 색과 굵기 설정.
+"""충돌체 표시(면, 와이어프레임, 생성 과정의 점과 빛나는 선)의 색과 굵기 설정.
 
 설정은 장면마다 scenes/<장면>_display_settings.json에 저장해서 녹화할 때마다 같은 모양이 나오게 함.
 장면마다 물체 크기가 달라서 (차와 작은 상자) 와이어 굵기 같은 값을 따로 둠.
@@ -25,17 +25,17 @@ MDL_MATERIAL = "OmniPBR"
 FILL_EMISSIVE_INTENSITY = 300.0
 # 3D 와이어는 발광만으로 색을 내므로, 고른 색 밝기가 그대로 나오도록 세게 둠 (8000이면 도로에 빛이 번짐)
 WIRE_EMISSIVE_INTENSITY = 4000.0
-# 충돌체를 만드는 과정에 보이는 점.
-# 와이어 꼭짓점처럼 와이어와 같은 색으로 그리고, 지금 처리 중인(활성) 점만 다른 색으로 빛나게 함.
-# 점 크기는 와이어 굵기(3D는 mm, 기즈모는 px)의 배수이고, 빛 번짐은 활성 점을 감싸는 더 크고 반투명한 점으로 냄.
-POINT_ACTIVE_MATERIAL_PATH = "/World/Looks/EvovaColliderPointActive"
-POINT_GLOW_MATERIAL_PATH = "/World/Looks/EvovaColliderPointGlow"
+# 충돌체를 만드는 과정에 보이는 splat 점.
+# 와이어 꼭짓점처럼 와이어 재질로 그리고, 크기는 와이어 굵기(3D는 mm, 기즈모는 px)의 배수임.
 POINT_WIDTH_SCALE = 2.0
-POINT_ACTIVE_SCALE = 1.5
-POINT_GLOW_SCALE = 4.0
-POINT_ACTIVE_EMISSIVE_INTENSITY = 6000.0
-POINT_GLOW_EMISSIVE_INTENSITY = 3000.0
-POINT_GLOW_OPACITY = 0.3
+# 생성 과정에서 정점에 새로 이어진 선의 네온 빛.
+# 정점에서 바깥으로 단계마다 옅어지게(그라데이션) 그리고, 각 단계를 가는 심과 굵고 반투명한 번짐 두 겹으로 그림.
+GLOW_MATERIAL_PATH = "/World/Looks/EvovaColliderGlow"
+GLOW_LEVEL_OPACITY = (1.0, 0.65, 0.35, 0.12)  # 정점 쪽 단계부터
+GLOW_CORE_SCALE = 1.5  # 와이어 굵기의 배수
+GLOW_HALO_SCALE = 5.0
+GLOW_HALO_OPACITY = 0.3  # 번짐은 단계 불투명도에 이 값을 곱함
+GLOW_EMISSIVE_INTENSITY = 8000.0  # 단계 불투명도를 곱해서 바깥 단계일수록 어둡게 함
 NO_SHADOW_PRIMVAR = "doNotCastShadows"
 
 
@@ -50,7 +50,7 @@ class DisplaySettings:
     wire_style: str = "gizmo"
     wire_width_px: float = 2.0
     wire_width_mm: float = 15.0
-    point_active_color: tuple = (0.3, 0.95, 1.0)
+    glow_color: tuple = (0.3, 0.95, 1.0)
 
 
 def current():
@@ -145,8 +145,8 @@ def ensure_wire_material(stage, settings):
     return material
 
 
-def _ensure_emissive_points(stage, path, color, intensity, opacity):
-    """발광만으로 색을 내는 점 재질 (와이어 재질과 같은 방식, opacity가 1보다 작으면 반투명)."""
+def _ensure_emissive(stage, path, color, intensity, opacity):
+    """발광만으로 색을 내는 재질 (와이어 재질과 같은 방식, opacity가 1보다 작으면 반투명)."""
     material, shader = _omnipbr(stage, path)
     black = Gf.Vec3f(0.0, 0.0, 0.0)
     _set_inputs(
@@ -165,16 +165,22 @@ def _ensure_emissive_points(stage, path, color, intensity, opacity):
     return material
 
 
-def ensure_point_active_material(stage, settings):
-    return _ensure_emissive_points(
-        stage, POINT_ACTIVE_MATERIAL_PATH, settings.point_active_color, POINT_ACTIVE_EMISSIVE_INTENSITY, 1.0
-    )
+def glow_material_path(level, halo):
+    return f"{GLOW_MATERIAL_PATH}{'Halo' if halo else ''}{level}"
 
 
-def ensure_point_glow_material(stage, settings):
-    return _ensure_emissive_points(
-        stage, POINT_GLOW_MATERIAL_PATH, settings.point_active_color, POINT_GLOW_EMISSIVE_INTENSITY, POINT_GLOW_OPACITY
-    )
+def glow_opacity(level, halo):
+    return GLOW_LEVEL_OPACITY[level] * (GLOW_HALO_OPACITY if halo else 1.0)
+
+
+def ensure_glow_materials(stage, settings):
+    """빛나는 선의 단계별 재질 (심과 번짐). 경로 순서는 (단계, 번짐 여부)임."""
+    for level in range(len(GLOW_LEVEL_OPACITY)):
+        for halo in (False, True):
+            opacity = glow_opacity(level, halo)
+            _ensure_emissive(
+                stage, glow_material_path(level, halo), settings.glow_color, GLOW_EMISSIVE_INTENSITY * opacity, opacity
+            )
 
 
 def material(stage, path, ensure_fn):
@@ -211,11 +217,19 @@ def mesh_edges(face_counts, face_indices):
 def set_wire(curves_prim, vertices, face_counts, face_indices):
     """BasisCurves에 메시 모서리를 선분들로 씀."""
     edges = mesh_edges(face_counts, face_indices)
+    vertices = np.asarray(vertices, dtype=np.float32)
+    set_segments(curves_prim, vertices[edges[:, 0]], vertices[edges[:, 1]])
+
+
+def set_segments(curves_prim, starts, ends):
+    """BasisCurves에 선분들(시작점, 끝점 배열)을 씀."""
     curves = UsdGeom.BasisCurves(curves_prim)
     curves.CreateTypeAttr().Set(UsdGeom.Tokens.linear)
-    points = np.asarray(vertices, dtype=np.float32)[edges.reshape(-1)] if len(edges) else np.zeros((0, 3), np.float32)
+    points = np.empty((len(starts) * 2, 3), dtype=np.float32)
+    points[0::2] = starts
+    points[1::2] = ends
     curves.CreatePointsAttr().Set(Vt.Vec3fArray.FromNumpy(points))
-    curves.CreateCurveVertexCountsAttr().Set(Vt.IntArray.FromNumpy(np.full(len(edges), 2, dtype=np.int32)))
+    curves.CreateCurveVertexCountsAttr().Set(Vt.IntArray.FromNumpy(np.full(len(starts), 2, dtype=np.int32)))
     if len(points):
         curves.CreateExtentAttr().Set([Gf.Vec3f(*points.min(axis=0).tolist()), Gf.Vec3f(*points.max(axis=0).tolist())])
 
@@ -253,8 +267,7 @@ def apply(stage, settings):
     """재질과 장면의 모든 충돌체 와이어프레임에 설정을 반영함."""
     ensure_fill_material(stage, settings)
     ensure_wire_material(stage, settings)
-    ensure_point_active_material(stage, settings)
-    ensure_point_glow_material(stage, settings)
+    ensure_glow_materials(stage, settings)
     root = stage.GetPrimAtPath(SEARCH_ROOT)
     if root:
         for prim in Usd.PrimRange(root):

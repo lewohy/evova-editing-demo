@@ -21,7 +21,7 @@ the same motion meets the object's surface. Before and After differ only in the 
   camera scenario set, the `build()` that Reset runs, and the scene's own panel row (`Controls`).
   `evova_sim/loader.py` reloads every module from disk in dependency order. Add new modules to `loader.MODULES` so Reload picks them up.
   Collider sizes (alpha, voxel, downsample) are per scene in its `Site`, because the defaults fit car-sized objects.
-  Collider display settings (color, wire width, build-animation point color) are per scene in `scenes/<scene>_display_settings.json` (panel: `Display...`).
+  Collider display settings (color, wire width, build-animation glow color) are per scene in `scenes/<scene>_display_settings.json` (panel: `Display...`).
   Camera scenarios per panel button live in `scenes/<scene>_camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
   Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
   refer to names registered in `director.scripts` (`scene_panel.py` and each scene's `Controls.scripts`).

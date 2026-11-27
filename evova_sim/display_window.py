@@ -1,4 +1,4 @@
-"""충돌체 표시 설정 창 (면 색과 불투명도, 와이어프레임 보임 여부와 색과 굵기, 생성 과정의 활성 점 색).
+"""충돌체 표시 설정 창 (면 색과 불투명도, 와이어프레임 보임 여부와 색과 굵기, 생성 과정의 빛나는 선 색).
 
 값을 바꾸면 장면에 바로 반영하고 그 장면의 scenes/<장면>_display_settings.json에 저장함.
 """
@@ -84,8 +84,8 @@ def show_window(project_root, scene, title):
             )
             ui.Label("  Gizmo lines may not appear in Movie Capture; use 3D for that.", word_wrap=True)
             ui.Separator()
-            ui.Label("Build animation points (sized from the wire width)")
-            _color_row("  Active color", settings.point_active_color, lambda c: update(point_active_color=c))
+            ui.Label("Build animation (new edges glow, sized from the wire width)")
+            _color_row("  Glow color", settings.glow_color, lambda c: update(glow_color=c))
 
     setattr(builtins, WINDOW_KEY, window)
     return window
