@@ -1,17 +1,26 @@
-"""로봇 장면 (Robot Scene Demo): Franka 팔이 3DGS 물체를 집어 옮기거나 표면을 손끝으로 짚음.
+"""로봇 장면 (Robot Scene Demo): 분리수거장의 쓰레기 더미에서 Franka 팔이 3DGS 물체를 하나씩 집어 분류함에 넣음.
 
-build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-Pick은 손가락을 벌린 채 물체 위에서 곧게 내려가 집을 높이에서 손가락을 닫고, 물체를 들어 옆으로 옮겨 내려놓음.
-Raw 충돌체는 floater 때문에 물체보다 부풀어서 손이 집을 높이에 닿기 전에 허공에서 막히고, Edited는 집어 옮김.
-Touch는 손가락을 오므리고 내려서 막힌 높이를 알려 줌.
-실제 3DGS가 없으면 Sample 줄의 버튼이 Isaac Sim 샘플 에셋으로 raw/edited ply를 만듦 (sample_splat).
+더미는 물체 묶음(splat_target 참고)이고, 물체마다 3DGS와 충돌체가 따로 있음.
+물체 정보(분류, 집을 곳, 실제 폭, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
+build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 분류함, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
+
+Sort는 물체마다 손가락을 벌린 채 집을 곳 위에서 곧게 내려가 손가락을 닫고, 들어서 그 분류의 상자에 넣음.
+손가락이 멈춘 폭을 pile.json의 실제 폭과 비교해서 결과를 정함.
+- 내려가다 막힘: 충돌체가 물체보다 위로 부풀어 손이 허공에서 막힘 (집지 못함).
+- 실제 폭보다 넓게 멈춤: 충돌체 보풀을 쥔 것이라 덜 쥐어짐. 들고 가다 미끄러져 떨어지고, 깨지는 물체면 깨짐.
+- 실제 폭보다 좁게 멈춤: 충돌체에 빈 곳(비치는 유리 등)이 있어 손가락이 물체 표면을 지나 닫힘. 깨지는 물체면 깨짐.
+Raw 충돌체는 floater와 빈 곳 때문에 여러 물체에서 실패하고, Edited는 모두 분류함에 넣음.
+물체는 3DGS와 충돌체를 담은 키네마틱 강체이고, 집은 동안 손을 따라 움직임.
+실제 3DGS가 없으면 Sample 줄의 버튼이 샘플 더미를 만듦 (sample_splat).
 
 내릴 때는 손가락과 손바닥 아래로 광선을 쏴서 가장 가까운 충돌체까지 거리를 재고, 멀면 빠르게, 가까우면 천천히 내림.
 """
 
+import math
 import os
 
 import carb
+import numpy as np
 import omni.physx
 import omni.timeline
 import omni.ui as ui
@@ -22,17 +31,19 @@ from . import camera_scenarios, robot_arm, sample_splat, scene_base, splat_targe
 NAME = "robot"
 TITLE = "Robot Scene Demo"
 SCENE_FILE = os.path.join("scenes", "robot.usda")
+# 물체가 작아서 볼록 껍질로는 빈 곳이 메워지고 잡티로 부풀기만 하므로, 모양이 살아남는 alpha를 기본으로 둠
+COLLIDER_METHOD = "alpha"
 
-# Franka는 원점에 두고, 3DGS 물체는 팔 앞쪽 바닥에 둠
+# Franka는 원점에 두고, 쓰레기 더미는 팔 앞쪽 바닥에 둠
 ROBOT_PATH = "/World/Franka"
 FRANKA_ASSET = "/Isaac/Robots/FrankaRobotics/FrankaPanda/franka.usd"
-# 충돌체 크기는 손바닥만 한 물체에 맞춤. alpha는 4.5cm 두께 상자 안이 채워지도록 두께의 절반보다 크게 둠.
+# 충돌체 크기는 손바닥만 한 물체에 맞춤. alpha는 병 안쪽이 채워지도록 병 반지름(3cm)보다 크게 둠.
 SITE = splat_target.Site(
     data_dir=os.path.join("data", "robot"),
     position=(0.5, 0.0, 0.0),
     yaw_deg=0.0,
-    marker_size=(0.1, 0.05, 0.18),
-    object_length_m=0.18,
+    marker_size=(0.4, 0.42, 0.05),
+    object_length_m=0.4,
     collider_alpha_m=0.04,
     collider_voxel_m=0.01,
     collider_downsample_m=0.008,
@@ -43,19 +54,28 @@ GROUND_COLOR = (0.05, 0.055, 0.065)
 LIGHT_EXPOSURE = -2.0
 SUN_INTENSITY = 300.0
 
-# 집는 물체: 3DGS와 충돌체를 같이 담은 Target을 키네마틱 강체로 두고, 집은 동안 손을 따라 옮김.
-# 충돌체가 삼각형 메시라 동적 강체로는 못 쓰고, 키네마틱은 됨.
-OBJECT_PATH = splat_target.TARGET_PATH
+# 분류함: 분류 → (이름, 월드 위치 x, y). 상자는 길이 방향(30cm)이 Y축임.
+BINS_PATH = "/World/Bins"
+BIN_ASSET = "/Isaac/Props/KLT_Bin/small_KLT_visual_collision.usd"
+BIN_HALF_HEIGHT_M = 0.073  # 에셋 원점이 상자 가운데라 이만큼 올려 바닥에 둠
+BINS = {
+    "glass": ("Glass", (0.3, 0.45)),
+    "can": ("Can", (0.2, -0.45)),
+    "plastic": ("Plastic", (0.45, -0.45)),
+}
+BIN_FLOOR_M = 0.02  # 상자 안 바닥 높이
+# 같은 상자에 넣는 물체를 놓는 자리 (상자 가운데 기준 x, y m). 첫 물체는 가운데, 다음부터 양옆 앞뒤에 놓음.
+BIN_SPOTS_M = ((0.0, 0.0), (0.06, -0.08), (-0.06, 0.08), (0.06, 0.08), (-0.06, -0.08))
+# 내려놓을 때 손 방향. 손가락을 상자 폭 방향(X)으로 두어 누운 물체가 상자 길이 방향(Y)으로 놓이게 함.
+PUT_DOWN_YAWS_DEG = (90.0, -90.0)
+CATEGORY_ORDER = ("glass", "can", "plastic")  # 유리부터 골라냄
 
 # 내리기 (m, 초)
-APPROACH_HEIGHT_M = 0.45  # Touch는 자리 바닥에서 이 높이 위로 먼저 감
-APPROACH_S = 2.0
-SETTLE_S = 0.3  # 접근이 끝나고 팔이 멈출 때까지 기다림
+SETTLE_S = 0.3  # 이동이 끝나고 팔이 멈출 때까지 기다림
 # 내리는 속도 = 가장 가까운 충돌체(또는 목표 높이)까지 거리 x SLOWDOWN_PER_S, 최소와 최대 사이로 자름
 DESCEND_MAX_SPEED_M_S = 0.25
 DESCEND_MIN_SPEED_M_S = 0.03
 DESCEND_SLOWDOWN_PER_S = 2.5
-FLOOR_TARGET_M = -0.02  # Touch 목표는 바닥보다 조금 아래까지 내림 (아무것도 없으면 바닥에 닿음)
 # 내리는 동안 드라이브가 명령을 따라가느라 손끝이 뒤처지므로, 위치 차이가 아니라 속도로 막힘을 판정함.
 # 내리기 시작하고 SPEED_UP_S가 지난 뒤, 최근 SPEED_WINDOW_S 동안의 실제 손끝 속도가
 # 지금 내리려는 속도의 BLOCKED_SPEED_RATIO보다 느리면 막힌 것임.
@@ -63,8 +83,7 @@ SPEED_UP_S = 0.5
 SPEED_WINDOW_S = 0.1
 BLOCKED_SPEED_RATIO = 0.2
 REACH_TOLERANCE_M = 0.01  # 목표 높이에서 이만큼 안쪽에서 멈추면 막힌 것이 아니라 닿은 것으로 봄
-PRESS_DEPTH_M = 0.005  # 닿은 뒤에는 표면을 이만큼만 눌러서 버팀
-FLOOR_EPS_M = 0.005  # 닿은 높이가 이보다 낮으면 바닥에 닿은 것임
+PRESS_DEPTH_M = 0.005  # 막힌 뒤에는 표면을 이만큼만 눌러서 버팀
 # 손가락 끝은 기구학의 손끝 점(TCP)보다 이만큼 아래에 있음 (바닥과 20cm 상자를 짚어 잰 값)
 FINGER_BELOW_TCP_M = 0.009
 # 손바닥 아랫면은 TCP보다 이만큼 위에 있음 (TCP에서 위로 광선을 쏴서 잰 값)
@@ -77,19 +96,21 @@ HOME_S = 2.0
 IK_STEP_ITERATIONS = 10
 MAX_IK_ERROR_M = 0.01
 
-# 집어 옮기기 (자리 바닥 기준 m, 초). 상자 윗면(17.6cm)에서 손가락이 3.5cm쯤 내려간 곳을 집음.
-# 이때 손바닥은 윗면보다 1cm쯤 위에 있음.
-GRASP_TCP_HEIGHT_M = 0.15
-PICK_ABOVE_M = 0.2  # 집을 높이보다 이만큼 위에서 내려가기 시작함
+# 옮기기 (월드 높이 m, 초)
+TRAVEL_Z_M = 0.4  # 물체 사이와 상자로 옮길 때 손끝 높이 (든 물체가 상자 벽 위로 지나감)
+PICK_ABOVE_M = 0.15  # 집을 곳보다 이만큼 위(또는 TRAVEL_Z_M 중 높은 곳)에서 내려가기 시작함
+TRAVEL_S = 1.5
 GRIP_CLOSE_S = 0.6
-FINGER_CONTACT_MIN_M = 0.005  # 닫은 뒤 손가락이 가운데에서 이만큼 넘게 떨어져 멈췄으면 물체를 잡은 것임
-LIFT_M = 0.12
 LIFT_S = 1.0
-CARRY_OFFSET_M = (0.0, 0.25)  # 자리에서 이만큼 옆에 내려놓음
-CARRY_S = 1.5
 PUT_DOWN_S = 1.0
+DROP_CLEARANCE_M = 0.01  # 상자 바닥에서 이만큼 위에서 놓음
 RELEASE_WAIT_S = 0.6
-RETRACT_S = 1.0
+RETRACT_S = 0.8
+# 손가락이 멈춘 폭과 실제 폭의 차이가 이만큼 넘으면 덜 쥐었거나(넓음) 물체를 지나 닫힌 것(좁음)임
+LOOSE_TOLERANCE_M = 0.004
+CRUSH_TOLERANCE_M = 0.006
+SLIP_AFTER = 0.4  # 덜 쥔 물체는 상자로 가는 길의 이 비율에서 미끄러져 떨어짐
+GRAVITY_M_S2 = 9.81
 # 손가락 관절 (panda_finger_joint2는 joint1을 따라 움직임). 값은 손가락 하나가 가운데에서 떨어진 거리.
 FINGER_JOINT = "panda_hand/panda_finger_joint1"
 FINGER_TARGET_ATTR = "drive:linear:physics:targetPosition"
@@ -97,7 +118,7 @@ FINGER_OPEN_M = 0.04
 FINGER_CLOSED_M = 0.0
 FINGERS = ("panda_leftfinger", "panda_rightfinger")
 
-# 손이 아래를 보는 방향 (준비 자세의 손 방향)
+# 손이 아래를 보는 방향 (준비 자세의 손 방향). 이때 손가락은 월드 Y축으로 벌어짐.
 DOWN = robot_arm.fk(robot_arm.HOME)[:3, :3]
 
 _move = camera_scenarios.move
@@ -109,20 +130,18 @@ CAMERA = camera_scenarios.ScenarioSet(
         "load_edited": "Load Edited",
         "build": "Build",
         "toggle": "Show / Hide",
-        "pick": "Pick",
-        "touch": "Touch",
+        "sort": "Sort",
         "home": "Home",
     },
-    # 자리 기준 (m). 로봇은 자리에서 -X 쪽으로 0.5m에 있음.
+    # 자리(더미 가운데) 기준 (m). 로봇은 자리에서 -X 쪽으로 0.5m에 있음.
     defaults={
-        "reset": {"steps": [_move("slot", (1.5, -1.6, 1.1), (-0.25, 0.0, 0.35), 1.5)]},
-        "load_raw": {"steps": [_move("slot", (0.7, -0.7, 0.45), (0.0, 0.0, 0.12))]},
-        "load_edited": {"steps": [_move("slot", (0.7, -0.7, 0.45), (0.0, 0.0, 0.12))]},
-        "build": {"steps": [_move("slot", (0.55, -0.55, 0.4), (0.0, 0.0, 0.1))]},
-        "toggle": {"steps": [_move("slot", (0.55, -0.55, 0.4), (0.0, 0.0, 0.1), 0.8)]},
-        "pick": {"steps": [_move("slot", (0.45, -0.9, 0.45), (-0.05, 0.12, 0.12))]},
-        "touch": {"steps": [_move("slot", (0.35, -0.95, 0.45), (-0.05, 0.0, 0.2))]},
-        "home": {"steps": [_move("slot", (1.5, -1.6, 1.1), (-0.25, 0.0, 0.35), 1.5)]},
+        "reset": {"steps": [_move("slot", (1.5, -1.6, 1.1), (-0.25, 0.0, 0.25), 1.5)]},
+        "load_raw": {"steps": [_move("slot", (0.75, -0.75, 0.6), (0.0, 0.0, 0.05))]},
+        "load_edited": {"steps": [_move("slot", (0.75, -0.75, 0.6), (0.0, 0.0, 0.05))]},
+        "build": {"steps": [_move("slot", (0.6, -0.6, 0.5), (0.0, 0.0, 0.05))]},
+        "toggle": {"steps": [_move("slot", (0.6, -0.6, 0.5), (0.0, 0.0, 0.05), 0.8)]},
+        "sort": {"steps": [_move("slot", (0.9, -1.1, 0.9), (-0.2, 0.0, 0.1))]},
+        "home": {"steps": [_move("slot", (1.5, -1.6, 1.1), (-0.25, 0.0, 0.25), 1.5)]},
     },
 )
 
@@ -130,35 +149,54 @@ CAMERA = camera_scenarios.ScenarioSet(
 # --- 장면 만들기 ---
 
 
-def franka_url():
+def asset_url(path):
     from isaacsim.storage.native import get_assets_root_path
 
     root = get_assets_root_path()
     if not root:
         raise RuntimeError("Isaac Sim assets root not found (check the network or the assets setting)")
-    return root + FRANKA_ASSET
+    return root + path
 
 
-def ensure_object_body(stage):
-    """3DGS와 충돌체를 담은 Target을 키네마틱 강체로 둠 (재생 전에 불러야 물리가 강체로 읽음)."""
-    prim = stage.GetPrimAtPath(OBJECT_PATH)
-    if not prim:
-        return False
-    if not prim.HasAPI(UsdPhysics.RigidBodyAPI):
-        UsdPhysics.RigidBodyAPI.Apply(prim)
-    UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr().Set(True)
-    return True
+def object_paths(stage):
+    """두 variant의 물체 prim 경로들."""
+    return [p for variant in splat_target.VARIANTS for p in splat_target.object_paths(stage, variant)]
 
 
-def reset_object(stage):
-    """옮긴 물체를 자리로 되돌림 (Target에는 변환이 없는 것이 처음 상태임)."""
-    prim = stage.GetPrimAtPath(OBJECT_PATH)
-    if prim:
+def ensure_object_bodies(stage):
+    """더미의 물체마다 3DGS와 충돌체를 담은 prim을 키네마틱 강체로 둠 (재생 전에 불러야 물리가 강체로 읽음).
+
+    예전에는 3DGS 자리 전체(Target)가 강체였음. 강체 안에 강체를 둘 수 없으므로 지움.
+    """
+    target = stage.GetPrimAtPath(splat_target.TARGET_PATH)
+    if target and target.HasAPI(UsdPhysics.RigidBodyAPI):
+        target.RemoveAPI(UsdPhysics.RigidBodyAPI)
+    for path in object_paths(stage):
+        prim = stage.GetPrimAtPath(path)
+        if not prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            UsdPhysics.RigidBodyAPI.Apply(prim)
+        UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr().Set(True)
+
+
+def reset_objects(stage):
+    """옮긴 물체를 더미 자리로 되돌리고 손과의 충돌 거르기를 풂 (물체 prim에는 변환이 없는 것이 처음 상태임)."""
+    for path in object_paths(stage):
+        prim = stage.GetPrimAtPath(path)
         UsdGeom.Xformable(prim).ClearXformOpOrder()
+        if prim.HasAPI(UsdPhysics.FilteredPairsAPI):
+            UsdPhysics.FilteredPairsAPI(prim).GetFilteredPairsRel().ClearTargets(True)
+
+
+def build_bins(stage):
+    for category, (label, (x, y)) in BINS.items():
+        prim = UsdGeom.Xform.Define(stage, f"{BINS_PATH}/{label}").GetPrim()
+        prim.GetReferences().AddReference(asset_url(BIN_ASSET))
+        UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(x, y, BIN_HALF_HEIGHT_M))
+        prim.SetCustomDataByKey("evova:category", category)
 
 
 def build(stage, project_root):
-    """장면을 모두 지우고 바닥, 조명, Franka, 빈 3DGS 자리를 만듦."""
+    """장면을 모두 지우고 바닥, 조명, Franka, 분류함, 빈 3DGS 자리를 만듦."""
     scene_base.clear_stage(stage)
     scene_base.add_default_light(stage, exposure=LIGHT_EXPOSURE)
     scene_base.add_sun(stage, intensity=SUN_INTENSITY)
@@ -166,10 +204,10 @@ def build(stage, project_root):
     PhysxSchema.PhysxSceneAPI.Apply(physics).CreateTimeStepsPerSecondAttr(PHYSICS_STEPS_PER_SECOND)
     scene_base.add_ground(stage, visible=True, matte_color=GROUND_COLOR)
     robot = UsdGeom.Xform.Define(stage, ROBOT_PATH).GetPrim()
-    robot.GetReferences().AddReference(franka_url())
+    robot.GetReferences().AddReference(asset_url(FRANKA_ASSET))
     robot_arm.Arm(stage, ROBOT_PATH).set_pose(robot_arm.HOME)
+    build_bins(stage)
     splat_target.ensure_slot(stage, SITE)
-    ensure_object_body(stage)
 
 
 # --- 동작 ---
@@ -180,21 +218,25 @@ def _smoothstep(t):
     return t * t * (3 - 2 * t)
 
 
+def hand_rotation(yaw_deg):
+    """손이 아래를 보고 월드 Z축으로 yaw_deg만큼 돈 방향 (손가락은 (-sin, cos) 방향으로 벌어짐)."""
+    a = math.radians(yaw_deg)
+    rz = np.array(((math.cos(a), -math.sin(a), 0.0), (math.sin(a), math.cos(a), 0.0), (0.0, 0.0, 1.0)))
+    return rz @ DOWN
+
+
 class _JointMove:
-    """관절 각도를 seconds 동안 부드럽게 바꿈. status는 시작할 때, done_status는 끝날 때 상태 줄에 씀.
+    """관절 각도를 이 동작을 시작할 때의 명령 각도에서 q_to까지 seconds 동안 부드럽게 바꿈."""
 
-    q_from이 None이면 이 동작을 시작할 때의 명령 각도에서 출발함.
-    """
-
-    def __init__(self, q_from, q_to, seconds, status=None, done_status=None):
-        self.q_from, self.q_to, self.seconds = q_from, q_to, seconds
+    def __init__(self, q_to, seconds, status=None, done_status=None):
+        self.q_to, self.seconds = q_to, seconds
         self.status, self.done_status = status, done_status
+        self.q_from = None
         self.t = 0.0
 
     def update(self, controls, dt):
-        if self.t == 0.0:
-            if self.q_from is None:
-                self.q_from = controls.arm.command.copy()
+        if self.q_from is None:
+            self.q_from = controls.arm.command.copy()
             if self.status:
                 controls.panel.status("robot", self.status)
         self.t += dt
@@ -208,10 +250,13 @@ class _JointMove:
 
 
 class _Linear:
-    """손끝을 이 동작을 시작할 때의 명령 위치에서 target(로봇 바닥 기준)까지 seconds 동안 곧게 옮김."""
+    """손끝을 이 동작을 시작할 때의 명령 위치에서 target(로봇 바닥 기준)까지 seconds 동안 곧게 옮김.
 
-    def __init__(self, target, seconds, status=None):
-        self.target, self.seconds, self.status = target, seconds, status
+    손 방향은 손이 아래를 보고 yaw_deg만큼 돈 방향으로 함께 바꿈 (시작할 때의 방향에서).
+    """
+
+    def __init__(self, target, yaw_deg, seconds, status=None):
+        self.target, self.yaw, self.seconds, self.status = np.asarray(target), yaw_deg, seconds, status
         self.t = 0.0
         self.start = self.q = None
 
@@ -219,11 +264,14 @@ class _Linear:
         if self.start is None:
             self.q = controls.arm.command.copy()
             self.start = robot_arm.fk(self.q)[:3, 3]
+            self.yaw_from = controls.yaw
             if self.status:
                 controls.panel.status("robot", self.status)
         self.t += dt
         k = _smoothstep(self.t / self.seconds)
-        self.q, _ = robot_arm.ik(self.start + (self.target - self.start) * k, DOWN, self.q, IK_STEP_ITERATIONS)
+        controls.yaw = self.yaw_from + (self.yaw - self.yaw_from) * k
+        position = self.start + (self.target - self.start) * k
+        self.q, _ = robot_arm.ik(position, hand_rotation(controls.yaw), self.q, IK_STEP_ITERATIONS)
         controls.arm.set_targets(self.q)
         return self.t >= self.seconds
 
@@ -231,7 +279,7 @@ class _Linear:
 class _Do:
     """action(controls)를 한 번 부르고 wait_s만큼 기다림 (손가락이 닫히는 시간 등).
 
-    action이 동작 목록을 돌려주면 남은 동작을 그것으로 바꿈 (결과에 따라 다음 동작을 고를 때 씀).
+    action이 동작 목록을 돌려주면 그것을 다음 동작으로 끼워 넣음 (결과에 따라 다음 동작을 고를 때 씀).
     """
 
     def __init__(self, action, wait_s=0.0, status=None):
@@ -244,7 +292,7 @@ class _Do:
                 controls.panel.status("robot", self.status)
             following = self.action(controls)
             if following is not None:
-                controls.motions[1:] = following
+                controls.motions[1:1] = following
             self.t = 0.0
         self.t += dt
         return self.t >= self.wait_s
@@ -254,29 +302,28 @@ class _Descend:
     """손끝을 곧게 내리다가 막히면 그 자리를 살짝 누른 채 멈춤. z_to에 닿으면 거기서 멈춤.
 
     속도는 손 아래 가장 가까운 충돌체나 z_to까지의 거리에 비례함 (멀면 빠르고 닿기 직전에는 천천히).
-    끝나면 result에 ("blocked" 또는 "reached", 실제 손끝 위치)를 남김. q가 None이면 시작할 때의 명령 각도에서 출발함.
+    끝나면 result에 ("blocked" 또는 "reached", 실제 손끝 위치)를 남김. 시작할 때의 명령 각도와 높이에서 출발함.
     """
 
-    def __init__(self, xy, z_from, z_to, q=None, status="Robot: descending..."):
-        self.xy, self.z, self.z_to, self.q = xy, z_from, z_to, q
-        self.status = status
+    def __init__(self, xy, z_to, status):
+        self.xy, self.z_to, self.status = xy, z_to, status
+        self.q = self.z = None
         self.t = 0.0
         self.speed = DESCEND_MIN_SPEED_M_S
         self.history = []  # 내리기 시작한 뒤 (시각, 실제 손끝 높이)
         self.result = None
 
     def _go(self, controls, z):
-        self.q, _ = robot_arm.ik((*self.xy, z), DOWN, self.q, IK_STEP_ITERATIONS)
+        self.q, _ = robot_arm.ik((*self.xy, z), hand_rotation(controls.yaw), self.q, IK_STEP_ITERATIONS)
         controls.arm.set_targets(self.q)
 
     def update(self, controls, dt):
         if self.q is None:
             self.q = controls.arm.command.copy()
+            self.z = float(robot_arm.fk(self.q)[2, 3])
         self.t += dt
         tip = controls.arm.measured_tcp()
-        if tip is None:
-            return False
-        if self.t < SETTLE_S:
+        if tip is None or self.t < SETTLE_S:
             return False
         if not self.history:
             controls.panel.status("robot", self.status)
@@ -301,8 +348,24 @@ class _Descend:
         return False
 
 
+class _Fall:
+    """놓친 물체를 중력으로 distance_m만큼 떨어뜨림 (키네마틱 물체라 물리 엔진이 떨어뜨리지 않음)."""
+
+    def __init__(self, op, start, parent_inverse, distance_m):
+        self.op, self.start, self.parent_inverse, self.distance = op, start, parent_inverse, distance_m
+        self.t = 0.0
+
+    def update(self, _controls, dt):
+        self.t += dt
+        drop = min(0.5 * GRAVITY_M_S2 * self.t**2, self.distance)
+        # Gf는 행 벡터 방식이라 물체 월드 = 로컬 x 부모 월드. 월드에서 아래로 옮긴 뒤 다시 로컬로 바꿈.
+        world = self.start * Gf.Matrix4d().SetTranslate(Gf.Vec3d(0.0, 0.0, -drop))
+        self.op.Set(world * self.parent_inverse)
+        return drop >= self.distance
+
+
 class Controls:
-    """Pick, Touch, Home, Stop과 팔 동작, 샘플 3DGS 만들기. 제어판(scene_panel.Panel)이 창을 그리는 중에 만듦."""
+    """Sort, Home, Stop과 팔 동작, 샘플 더미 만들기. 제어판(scene_panel.Panel)이 창을 그리는 중에 만듦."""
 
     STATUS = (("robot", "Robot: ready"),)
 
@@ -311,14 +374,15 @@ class Controls:
         self.motions = []
         self.arm = None
         self.finger_target = FINGER_OPEN_M
-        self.held = None  # 집은 동안 (손 기준 물체 자세, 물체 부모의 월드 역행렬)
+        self.yaw = 0.0  # 지금 명령 중인 손 방향 (hand_rotation)
+        self.held = None  # 집은 동안 (물체 경로, 손 기준 물체 자세, 물체 부모의 월드 역행렬, 변환 op)
+        self.results = []  # 이번 Sort의 (물체 정보, 결과)
         self._sub = None
         self._attach_arm()
 
         with ui.HStack(height=26, spacing=6):
             ui.Label("Robot", width=70)
-            panel.camera_button("Pick", "pick", self.on_pick)
-            panel.camera_button("Touch", "touch", self.on_touch)
+            panel.camera_button("Sort", "sort", self.on_sort)
             panel.camera_button("Home", "home", self.on_home)
             ui.Button("Stop", clicked_fn=self.on_stop)
         with ui.HStack(height=26, spacing=6):
@@ -326,7 +390,7 @@ class Controls:
             panel.lock(ui.Button(f"Make sample 3DGS ({sample_splat.LABEL})", clicked_fn=self.on_make_sample))
 
         # 카메라 시나리오에서 이름으로 부르는 함수들
-        self.scripts = {"robot_pick": self.on_pick, "robot_touch": self.on_touch, "robot_home": self.on_home}
+        self.scripts = {"robot_sort": self.on_sort, "robot_home": self.on_home}
         # 창을 그리다 실패하면 구독이 풀리지 않고 남으므로 마지막에 구독함
         physx = omni.physx.get_physx_interface()
         self._sub = physx.subscribe_physics_step_events(self._on_physics_step)
@@ -349,13 +413,8 @@ class Controls:
     def running(self):
         return bool(self.motions)
 
-    def _slot(self):
-        slot = self.panel.stage().GetPrimAtPath(splat_target.SLOT_PATH)
-        return UsdGeom.Xformable(slot).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation()
-
-    def _height(self, tip):
-        """손끝(로봇 바닥 기준)이 자리 바닥에서 얼마나 높은지 (m)."""
-        return self.arm.to_world(tip)[2] - self._slot()[2]
+    def say(self, text):
+        self.panel.status("robot", f"Robot: {text}")
 
     def clearance(self):
         """손가락 끝과 손바닥 아랫면에서 아래로 가장 가까운 충돌체까지 거리 (m). 아무것도 없으면 RAY_LENGTH_M."""
@@ -377,56 +436,17 @@ class Controls:
         return nearest
 
     def _ensure_playing(self):
-        """멈춰 있으면 준비 자세에서 재생을 시작함. 재생 중이었는지 돌려줌."""
         timeline = omni.timeline.get_timeline_interface()
-        if timeline.is_playing():
-            return True
-        self.arm.set_pose(robot_arm.HOME)
-        timeline.play()
-        return False
+        if not timeline.is_playing():
+            self.arm.set_pose(robot_arm.HOME)
+            timeline.play()
 
     def _ready(self):
         if self.arm is None:
             self._attach_arm()
         return self.arm is not None
 
-    # --- 짚기 ---
-
-    def on_touch(self):
-        if not self._ready():
-            return None
-        self.motions = []
-        self._ensure_playing()
-        slot = self._slot()
-        above = self.arm.to_base(slot + Gf.Vec3d(0.0, 0.0, APPROACH_HEIGHT_M))
-        start = self.arm.command.copy()
-        q_above, error = robot_arm.ik(above, DOWN, start)
-        if error > MAX_IK_ERROR_M:
-            self.panel.status("robot", "Robot: the slot is out of reach (move the slot closer)")
-            return None
-        floor = self.arm.to_base(slot)[2] + FLOOR_TARGET_M
-        descend = _Descend(above[:2], above[2], floor, q_above)
-        self.motions = [
-            # 손가락을 오므려서 손가락 끝으로 짚음 (벌리면 좁은 물체를 사이에 두고 손바닥이 먼저 닿음)
-            _Do(lambda c: c.set_fingers(FINGER_CLOSED_M)),
-            _JointMove(start, q_above, APPROACH_S, "Robot: moving above the object..."),
-            descend,
-            _Do(lambda _c: self.report_touch(descend.result)),
-        ]
-        return self.running
-
-    def report_touch(self, result):
-        kind, tip = result
-        if kind == "reached":
-            self.panel.status("robot", "Robot: reached the lowest target without contact")
-            return
-        height_m = self._height(tip) - FINGER_BELOW_TCP_M
-        if height_m < FLOOR_EPS_M:
-            self.panel.status("robot", "Robot: touched the floor (no object surface)")
-        else:
-            self.panel.status("robot", f"Robot: touched a surface {height_m * 100:.1f} cm above the floor")
-
-    # --- 집어 옮기기 ---
+    # --- 손가락과 든 물체 ---
 
     def set_fingers(self, offset_m):
         self.finger_target = float(offset_m)
@@ -452,7 +472,7 @@ class Controls:
     def _hand_links(self):
         return [Sdf.Path(f"{ROBOT_PATH}/{name}") for name in (robot_arm.HAND_LINK, *FINGERS)]
 
-    def hold(self, opening_m):
+    def hold(self, path, opening_m):
         """물체를 지금 손에 대한 자세 그대로 손을 따라 움직이게 함.
 
         키네마틱 물체는 밀리지 않으므로, 쥔 채로 두면 손가락이 물체를 밀고 물체가 다시 손을 따라가며 손이 비틀어짐.
@@ -460,7 +480,7 @@ class Controls:
         """
         stage = self.panel.stage()
         hand = self._body_pose(f"{ROBOT_PATH}/{robot_arm.HAND_LINK}")
-        prim = stage.GetPrimAtPath(OBJECT_PATH)
+        prim = stage.GetPrimAtPath(path)
         if hand is None or not prim:
             return
         self.set_fingers(opening_m)
@@ -470,7 +490,7 @@ class Controls:
         parent_inverse = cache.GetLocalToWorldTransform(prim.GetParent()).GetInverse()
         op = UsdGeom.Xformable(prim).MakeMatrixXform()
         op.Set(world * parent_inverse)
-        self.held = (world * hand.GetInverse(), parent_inverse, op)  # Gf는 행 벡터 방식이라 물체 = 로컬 x 손
+        self.held = (path, world * hand.GetInverse(), parent_inverse, op)  # 물체 = 로컬 x 손
 
     def _follow_hand(self):
         if not self.held:
@@ -478,65 +498,133 @@ class Controls:
         hand = self._body_pose(f"{ROBOT_PATH}/{robot_arm.HAND_LINK}")
         if hand is None:
             return
-        local, parent_inverse, op = self.held
+        _path, local, parent_inverse, op = self.held
         op.Set(local * hand * parent_inverse)
 
     def release(self, _controls=None):
         self.held = None
         self.set_fingers(FINGER_OPEN_M)
 
-    def _unfilter(self):
-        """hold가 건 손과 물체의 충돌 거르기를 풂 (멈춘 뒤에 다음 재생을 위해)."""
-        prim = self.panel.stage().GetPrimAtPath(OBJECT_PATH)
-        if prim and prim.HasAPI(UsdPhysics.FilteredPairsAPI):
-            UsdPhysics.FilteredPairsAPI(prim).GetFilteredPairsRel().ClearTargets(True)
+    def slip(self, distance_m):
+        """든 물체를 놓쳐서 distance_m 아래로 떨어지게 함. 떨어지는 동작 목록을 돌려줌."""
+        if not self.held:
+            return []
+        path, _local, parent_inverse, op = self.held
+        self.held = None
+        start = op.Get() * parent_inverse.GetInverse()
+        return [_Fall(op, start, parent_inverse, distance_m)]
 
-    def on_pick(self):
-        """손가락을 벌리고 물체 위에서 내려가 집고, 들어서 옆으로 옮겨 내려놓음. 내려가다 막히면 집지 못하고 물러남."""
+    # --- 분류 ---
+
+    def _pile(self):
+        """지금 보이는 더미의 물체들 [(prim 경로, 정보 dict)] (분류 순서). 더미가 아니면 None."""
+        stage = self.panel.stage()
+        shown = splat_target.shown_variant(stage)
+        name = splat_target.loaded_name(stage, shown) if shown else None
+        if not name or not splat_target.is_group(self.panel.project_root, SITE, shown, name):
+            return None
+        folder = os.path.join(splat_target.variant_dir(self.panel.project_root, SITE, shown), name)
+        info = sample_splat.load_pile(folder)
+        paths = set(splat_target.object_paths(stage, shown))
+        objects = []
+        for obj, data in info.items():
+            path = f"{splat_target.align_path(shown)}/{splat_target.object_prim_name(obj)}"
+            if path in paths and data.get("category") in BINS:
+                objects.append((path, {"name": obj, **data}))
+        order = {c: i for i, c in enumerate(CATEGORY_ORDER)}
+        return sorted(objects, key=lambda item: order.get(item[1]["category"], len(order)))
+
+    def _slot_matrix(self):
+        slot = self.panel.stage().GetPrimAtPath(splat_target.SLOT_PATH)
+        return UsdGeom.Xformable(slot).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+
+    def on_sort(self):
+        """더미의 물체를 하나씩 집어 분류함에 넣음."""
         if not self._ready():
             return None
         stage = self.panel.stage()
         if not splat_target.shown_variant(stage):
-            self.panel.status("robot", "Robot: load a 3DGS first")
+            self.say("load a 3DGS pile first")
+            return None
+        objects = self._pile()
+        if objects is None:
+            self.say("the loaded 3DGS is not a pile (load a folder with pile.json)")
+            return None
+        if not objects:
+            self.say("no objects with a known category in pile.json")
             return None
         # 팔과 물체를 처음 자리로 되돌리고 시작함 (물체 강체는 재생 전에 붙여야 함)
         self.stop_robot()
-        ensure_object_body(stage)
+        ensure_object_bodies(stage)
         self._ensure_playing()
-        slot = self._slot()
-        grasp = self.arm.to_base(slot + Gf.Vec3d(0.0, 0.0, GRASP_TCP_HEIGHT_M))
-        above = grasp + (0.0, 0.0, PICK_ABOVE_M)
-        lifted = grasp + (0.0, 0.0, LIFT_M)
-        carried = lifted + (*CARRY_OFFSET_M, 0.0)
-        put_down = grasp + (*CARRY_OFFSET_M, 0.0)
-        q_above, error_above = robot_arm.ik(above, DOWN, self.arm.command)
-        _q, error_put = robot_arm.ik(put_down, DOWN, q_above)
-        if max(error_above, error_put) > MAX_IK_ERROR_M:
-            self.panel.status("robot", "Robot: the object is out of reach (move the slot closer)")
+        slot = self._slot_matrix()
+        slot_yaw = math.degrees(math.atan2(slot.GetRow(0)[1], slot.GetRow(0)[0]))
+        self.results = []
+        spots = {}
+        self.motions = []
+        for path, info in objects:
+            grasp_world = slot.Transform(Gf.Vec3d(*info["grasp"]))
+            spot = spots.get(info["category"], 0)
+            spots[info["category"]] = spot + 1
+            plan = self._plan_object(path, info, grasp_world, info.get("yaw_deg", 0.0) + slot_yaw, spot)
+            if plan is None:
+                return None
+            self.motions.extend(plan)
+        self.motions.append(_Do(lambda _c: self._report()))
+        self.motions.append(_JointMove(robot_arm.HOME.copy(), HOME_S))
+        return self.running
+
+    @staticmethod
+    def _reachable_yaw(points, yaws, q):
+        """points(로봇 바닥 기준)를 차례로 손이 닿는 첫 손 방향. 모두 안 되면 None."""
+        for yaw in yaws:
+            q_next = q
+            for point in points:
+                q_next, error = robot_arm.ik(point, hand_rotation(yaw), q_next)
+                if error > MAX_IK_ERROR_M:
+                    break
+            else:
+                return yaw
+        return None
+
+    def _plan_object(self, path, info, grasp_world, yaw, spot):
+        """물체 하나를 집어 상자에 넣는 동작 목록. 손이 닿지 않으면 상태 줄에 알리고 None."""
+        label = info.get("label", info["name"])
+        grasp = self.arm.to_base(grasp_world)
+        above = grasp + (0.0, 0.0, max(PICK_ABOVE_M, TRAVEL_Z_M - grasp_world[2]))
+        bin_label, (bx, by) = BINS[info["category"]]
+        dx, dy = BIN_SPOTS_M[spot % len(BIN_SPOTS_M)]
+        bin_spot = Gf.Vec3d(bx + dx, by + dy, 0.0)
+        # 상자 바닥 위에 물체 바닥이 오도록 놓음 (더미의 물체는 모두 바닥에 놓여 있었음)
+        bin_above = self.arm.to_base(bin_spot + Gf.Vec3d(0.0, 0.0, TRAVEL_Z_M))
+        put_down = self.arm.to_base(bin_spot + Gf.Vec3d(0.0, 0.0, BIN_FLOOR_M + DROP_CLEARANCE_M + info["grasp"][2]))
+        # 손가락은 양쪽이 같아서 180도 돌린 방향으로 잡아도 같음.
+        # 집을 때와 내려놓을 때 각각 손목이 회전 한도를 넘지 않는 방향을 고르고, 집는 방향은 덜 돌아가는 쪽을 먼저 봄.
+        bin_yaw = self._reachable_yaw((bin_above, put_down), PUT_DOWN_YAWS_DEG, robot_arm.HOME)
+        flipped = yaw - 180.0 if yaw > 0 else yaw + 180.0
+        yaws = sorted((yaw, flipped), key=lambda y: abs(y - (bin_yaw or 0.0)))
+        yaw = self._reachable_yaw((above, grasp), yaws, self.arm.command)
+        if None in (yaw, bin_yaw):
+            self.say(f"the {label} or its bin is out of reach")
             return None
-        descend = _Descend(above[:2], above[2], grasp[2], status="Robot: lowering the gripper around the object...")
+        descend = _Descend(grasp[:2], grasp[2], f"Robot: lowering the gripper around the {label}...")
         state = {}
+
+        def result(kind, text):
+            self.results.append((info, kind))
+            self.say(text)
 
         def after_descend(_c):
             kind, tip = descend.result
             if kind == "blocked":
-                gap_cm = (self._height(tip) - GRASP_TCP_HEIGHT_M) * 100
+                gap_cm = (self.arm.to_world(tip)[2] - grasp_world[2]) * 100
                 return [
-                    _Do(
-                        lambda _c: None,
-                        RELEASE_WAIT_S,
-                        f"Robot: blocked {gap_cm:.1f} cm above the grasp point (collider bigger than the object)",
-                    ),
-                    _Linear(above, RETRACT_S),
-                    _Do(
-                        lambda _c: self.panel.status(
-                            "robot", f"Robot: could not grasp - blocked {gap_cm:.1f} cm above the grasp point"
-                        )
-                    ),
+                    _Do(lambda _c: result("blocked", f"blocked {gap_cm:.1f} cm above the {label}"), RELEASE_WAIT_S),
+                    _Linear(above, yaw, RETRACT_S),
                 ]
             state["open_gap"] = self._finger_gap()
             return [
-                _Do(lambda c: c.set_fingers(FINGER_CLOSED_M), GRIP_CLOSE_S, "Robot: closing the gripper..."),
+                _Do(lambda c: c.set_fingers(FINGER_CLOSED_M), GRIP_CLOSE_S, f"Robot: closing on the {label}..."),
                 _Do(after_close),
             ]
 
@@ -544,39 +632,82 @@ class Controls:
             gap = self._finger_gap()
             if state.get("open_gap") is None or gap is None:
                 return []
-            opening = FINGER_OPEN_M - (state["open_gap"] - gap) / 2
-            if opening < FINGER_CONTACT_MIN_M:
+            width = 2 * FINGER_OPEN_M - (state["open_gap"] - gap)  # 손가락 사이 폭
+            real = info.get("width_m", width)
+            fragile = info.get("fragile", False)
+            if width < real - CRUSH_TOLERANCE_M:
+                # 충돌체에 빈 곳이 있어 손가락이 물체 표면을 지나 닫힘
+                verb = "broke" if fragile else "crushed"
                 return [
-                    _Do(lambda c: c.set_fingers(FINGER_OPEN_M), RELEASE_WAIT_S, "Robot: the gripper closed on nothing"),
-                    _Linear(above, RETRACT_S),
+                    _Do(
+                        lambda _c: result(
+                            "broken" if fragile else "crushed",
+                            f"{verb} the {label} - fingers closed to {width * 100:.1f} cm on a "
+                            f"{real * 100:.1f} cm object (hole in the collider)",
+                        ),
+                        RELEASE_WAIT_S,
+                    ),
+                    _Do(lambda c: c.set_fingers(FINGER_OPEN_M), RELEASE_WAIT_S),
+                    _Linear(above, yaw, RETRACT_S),
                 ]
-            self.hold(opening)
-            moved_cm = (CARRY_OFFSET_M[0] ** 2 + CARRY_OFFSET_M[1] ** 2) ** 0.5 * 100
+            self.hold(path, width / 2)
+            lifted = [_Linear(above, yaw, LIFT_S, f"Robot: lifting the {label}...")]
+            if width > real + LOOSE_TOLERANCE_M:
+                # 충돌체 보풀을 쥐어서 물체를 덜 쥠. 옮기다가 미끄러져 떨어짐.
+                slip_at = above + (bin_above - above) * SLIP_AFTER
+                fall = (self.arm.to_world(slip_at)[2]) - grasp_world[2]
+                end = "broken" if fragile else "dropped"
+                text = (
+                    f"the {label} slipped and {'broke' if fragile else 'fell'} - gripped floaters at "
+                    f"{width * 100:.1f} cm, the object is {real * 100:.1f} cm"
+                )
+                return [
+                    *lifted,
+                    _Linear(
+                        slip_at, yaw, TRAVEL_S * SLIP_AFTER, f"Robot: carrying the {label} to the {bin_label} bin..."
+                    ),
+                    _Do(lambda c: c.slip(fall)),
+                    _Do(lambda c: c.set_fingers(FINGER_OPEN_M)),
+                    _Do(lambda _c: result(end, text), RELEASE_WAIT_S),
+                ]
             return [
-                _Linear(lifted, LIFT_S, f"Robot: grasped the object ({opening * 200:.1f} cm wide), lifting..."),
-                _Linear(carried, CARRY_S, "Robot: carrying the object..."),
-                _Linear(put_down, PUT_DOWN_S, "Robot: putting the object down..."),
+                *lifted,
+                _Linear(bin_above, bin_yaw, TRAVEL_S, f"Robot: carrying the {label} to the {bin_label} bin..."),
+                _Linear(put_down, bin_yaw, PUT_DOWN_S),
                 _Do(lambda _c: None, SETTLE_S),
                 _Do(self.release, RELEASE_WAIT_S),
-                _Linear(carried, RETRACT_S),
+                _Linear(bin_above, bin_yaw, RETRACT_S),
                 _Do(
-                    lambda _c: self.panel.status("robot", f"Robot: picked up the object and moved it {moved_cm:.0f} cm")
+                    lambda _c: result(
+                        "sorted",
+                        f"put the {label} in the {bin_label} bin - gripped at {width * 100:.1f} cm, "
+                        f"the object is {real * 100:.1f} cm",
+                    )
                 ),
             ]
 
-        self.motions = [
+        return [
             _Do(lambda c: c.set_fingers(FINGER_OPEN_M)),
-            _JointMove(None, q_above, APPROACH_S, "Robot: moving above the object..."),
+            _Linear(above, yaw, TRAVEL_S, f"Robot: moving to the {label}..."),
             descend,
             _Do(after_descend),
         ]
-        return self.running
+
+    def _report(self):
+        counts = {}
+        for _info, kind in self.results:
+            counts[kind] = counts.get(kind, 0) + 1
+        glass = [kind for info, kind in self.results if info["category"] == "glass"]
+        sorted_glass = glass.count("sorted")
+        failures = ", ".join(f"{n} {kind}" for kind, n in counts.items() if kind != "sorted")
+        summary = f"sorted {counts.get('sorted', 0)}/{len(self.results)} (glass {sorted_glass}/{len(glass)})"
+        self.say(f"{summary} - {failures}" if failures else f"{summary} - all objects in their bins")
 
     # --- 샘플 3DGS ---
 
     def on_make_sample(self):
         if sample_splat.exists(self.panel.project_root, SITE):
-            self.panel.status("splat", f"3DGS: {sample_splat.NAME}.ply already exists in raw/ and edited/")
+            self.panel.status("splat", f"3DGS: {sample_splat.NAME} already exists in raw/ and edited/")
             return
         try:
             written = sample_splat.generate(self.panel.project_root, SITE)
@@ -584,7 +715,7 @@ class Controls:
             self.panel.status("splat", f"3DGS: making the sample failed ({exc})")
             return
         self.panel.on_refresh()
-        self.panel.status("splat", f"3DGS: wrote {written} sample .ply (select {sample_splat.NAME} and Load)")
+        self.panel.status("splat", f"3DGS: wrote {written} sample pile(s) (select {sample_splat.NAME} and Load)")
 
     def on_home(self):
         if self.arm is None:
@@ -592,27 +723,25 @@ class Controls:
         if not omni.timeline.get_timeline_interface().is_playing():
             self.motions = []
             self.arm.set_pose(robot_arm.HOME)
-            self.panel.status("robot", "Robot: ready")
+            self.say("ready")
             return None
         self.release()
-        self.motions = [
-            _JointMove(self.arm.command.copy(), robot_arm.HOME.copy(), HOME_S, "Robot: going home...", "Robot: ready")
-        ]
+        self.motions = [_JointMove(robot_arm.HOME.copy(), HOME_S, "Robot: going home...", "Robot: ready")]
         return self.running
 
     def stop_robot(self):
         self.motions = []
         self.held = None
-        # stop()은 다음 프레임에 적용되므로 바로 적용함 (곧이어 Touch를 누르면 재생 중으로 보여 다시 재생하지 않음)
+        self.yaw = 0.0
+        # stop()은 다음 프레임에 적용되므로 바로 적용함 (곧이어 Sort를 누르면 재생 중으로 보여 다시 재생하지 않음)
         timeline = omni.timeline.get_timeline_interface()
         timeline.stop()
         timeline.commit()
-        reset_object(self.panel.stage())
-        self._unfilter()
+        reset_objects(self.panel.stage())
         self.set_fingers(FINGER_OPEN_M)
         if self.arm is not None:
             self.arm.set_pose(robot_arm.HOME)
-        self.panel.status("robot", "Robot: ready")
+        self.say("ready")
 
     def on_stop(self):
         self.panel.cancel_task()
@@ -623,7 +752,7 @@ class Controls:
 
     def after_reset(self):
         self._attach_arm()
-        self.panel.status("robot", "Robot: ready")
+        self.say("ready")
 
     def shutdown(self):
         self.motions = []

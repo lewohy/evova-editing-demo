@@ -5,11 +5,18 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
 - Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
-- Robot scene: a Franka arm lowers its open gripper around a 3DGS object, grasps it, and carries it aside.
-  With the raw collider, floaters make the collider bigger than the object, so the hand stops in mid-air above the grasp point;
-  with the edited one it grasps and moves the object. The object (3DGS and collider) is a kinematic body that follows the hand
-  while held. Until a captured `.ply` exists, `evova_sim/sample_splat.py` (panel: Sample row) writes a raw/edited pair from an
-  Isaac Sim sample asset: surface splats from the mesh, plus floaters in raw only.
+- Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic), glass first.
+  Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider, and `Sort` lowers the
+  open gripper around each one, grasps it, and puts it in its bin. The finger width where the fingers stop is compared with
+  the object's real width: with raw colliders, floaters above an object stop the hand in mid-air, floaters on its sides make
+  the grip too loose so it slips and falls (glass breaks), and missing see-through glass lets the fingers close past the
+  surface (glass breaks). With edited colliders every object reaches its bin. Each object (3DGS and collider) is a kinematic
+  body that follows the hand while held.
+  A pile is a folder of `.ply` files, one per object, all in the same coordinates, with a `pile.json` that gives each object's
+  category, grasp point, real width and whether it is fragile (format in `evova_sim/sample_splat.py`).
+  Until a captured pile exists, `evova_sim/sample_splat.py` (panel: Sample row) writes a raw/edited sample pile:
+  glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
+  with one raw flaw per object.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
 
 ## Layout
@@ -35,8 +42,10 @@ the same motion meets the object's surface. Before and After differ only in the 
   because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 - `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`
   (the Vehicle Wizard output that the drive scene's Reset copies in).
-- `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files and generated
-  `.usdc` and `.align.json` files; `data/assets/` holds other assets such as the vehicle model.
+- `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files (or pile folders of
+  them) and generated `.usdc` and `.align.json` files; `data/assets/` holds other assets such as the vehicle model.
+  The panel's 3DGS list shows both single `.ply` files and pile folders; a pile loads every object and Build makes a
+  collider for each.
 - `services/gss/`: git submodule [lewohy/gss](https://github.com/lewohy/gss), a GPU server that reconstructs 3DGS from photos or video
   (camera alignment and training) and returns `.ply`, `.usd`, `.usdz` and COLMAP results. Its Docker image, compose file and
   server code live in that repo; this repo only talks to it over HTTP. Run `git submodule update --init` after cloning.
