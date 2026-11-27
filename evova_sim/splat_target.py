@@ -70,6 +70,7 @@ class Site:
     position, yaw_deg: 자리를 새로 만들 때의 위치(m)와 방향(도)
     marker_size: 3DGS가 없을 때 보이는 상자 크기 (m)
     object_length_m: 보정값을 자동 추정할 때 물체의 긴 쪽 길이를 이 값에 맞춤
+    collider_*: 충돌체 계산 크기 (m). 기본값은 차 크기 물체에 맞춘 값이라 작은 물체는 줄여야 모양이 살아남음.
     """
 
     data_dir: str
@@ -77,6 +78,9 @@ class Site:
     yaw_deg: float
     marker_size: tuple
     object_length_m: float
+    collider_alpha_m: float = splat_collider.DEFAULT_ALPHA_M
+    collider_voxel_m: float = splat_collider.DEFAULT_VOXEL_SIZE_M
+    collider_downsample_m: float = splat_collider.DEFAULT_DOWNSAMPLE_M
 
 
 def variant_root(variant):

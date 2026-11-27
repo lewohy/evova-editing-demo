@@ -209,6 +209,7 @@ def animate_splat_collider(
     voxel_size_m=splat_collider.DEFAULT_VOXEL_SIZE_M,
     alpha_m=splat_collider.DEFAULT_ALPHA_M,
     opacity_min=splat_collider.DEFAULT_OPACITY_MIN,
+    downsample_m=splat_collider.DEFAULT_DOWNSAMPLE_M,
     collider_name=splat_collider.DEFAULT_COLLIDER_NAME,
     visible=False,
     on_done=None,
@@ -230,7 +231,7 @@ def animate_splat_collider(
 
     def work():
         try:
-            points = splat_collider.make_splat_points(arrays, opacity_min)
+            points = splat_collider.make_splat_points(arrays, opacity_min, downsample_m)
             result["points"] = points
             result["mesh"] = splat_collider.compute_collider_mesh(points, method, voxel_size_m, alpha_m)
         except Exception as exc:  # noqa: BLE001 — 실패 원인을 UI에 보여주기 위함
