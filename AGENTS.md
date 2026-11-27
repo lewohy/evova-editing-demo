@@ -30,8 +30,8 @@ the same motion meets the object's surface. Before and After differ only in the 
   `EVOVA > Reload` reloads `evova_sim` and reshows the panel of the open scene, so code edits apply without restarting Isaac Sim.
   Keep logic in `evova_sim/`, not in the extension.
 - `tools/`: scripts that run **outside Isaac Sim**.
-  `tools/launch_isaac.bat` starts Isaac Sim with the extension; it asks for the Isaac Sim folder once and saves it to the
-  git-ignored `tools/isaac_path.local.txt` (`-ChangePath` asks again). `.bat`/`.ps1` files stay ASCII with CRLF line endings,
+  `tools/launch_isaac.bat` starts Isaac Sim with the extension; it asks for the Isaac Sim folder once and links it as the
+  `isaac-sim` junction (`-ChangePath` asks again). `.bat`/`.ps1` files stay ASCII with CRLF line endings,
   because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 - `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`
   (the Vehicle Wizard output that the drive scene's Reset copies in).
@@ -65,8 +65,15 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 ## Isaac Sim
 
-- Version 6.2.0, installed at `D:\isaac-sim-standalone-6.2.0-windows-x86_64` (Windows).
-- `.vscode/settings.json` lists Isaac Sim module paths under `python.analysis.extraPaths` with that absolute prefix. Update the prefix when Isaac Sim moves or is upgraded.
+- Version 6.2.0 on Windows. The install stays outside the repo, in a short path such as `C:\isaac-sim-standalone-6.2.0-windows-x86_64`:
+  its internal paths are deep, and the long project path in front of them can pass the Windows 260-character path limit.
+  The repo also syncs through Syncthing, which should not carry the install.
+- `isaac-sim/` at the project root is a git-ignored directory junction to the install, made by `tools/launch_isaac.bat`.
+  Project files refer to Isaac Sim only through it, never by absolute path; when the install moves, run the launcher with `-ChangePath`.
+  The launcher starts Isaac Sim from the junction's real target, not through the junction, so the app runs from the short path.
+  In the agent sandbox the junction shows up as a broken link; use `.isaac-ref/` for reference files instead.
+- `.vscode/settings.json` lists Isaac Sim module paths under `python.analysis.extraPaths` as `${workspaceFolder}/isaac-sim/...`.
+  After an Isaac Sim upgrade, copy the list again from the install's `.vscode/settings.json`, because extension versions change.
 - The work PC has 8 GB VRAM, below the 10 GB minimum. Keep scenes small; final recording should use a bigger GPU.
 
 ### Running code in the live app
@@ -90,7 +97,7 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 - Lint: `uv run ruff check`
 - Format: `uv run ruff format --check` (apply with `uv run ruff format`)
-- Ruff skips the vendored `.claude/skills/` and `.isaac-ref/`, and the `services/` submodules (they follow their own repo rules).
+- Ruff skips the `isaac-sim` junction, the vendored `.claude/skills/` and `.isaac-ref/`, and the `services/` submodules (they follow their own repo rules).
 
 ## Commits
 

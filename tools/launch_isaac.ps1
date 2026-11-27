@@ -1,8 +1,11 @@
-# Launch Isaac Sim with the EVOVA Demo extension (opens scenes/demo.usda and the control panel).
+# Launch Isaac Sim with the EVOVA Demo extension (opens scenes/drive.usda and the control panel).
 #
-# On first run a folder picker asks for the Isaac Sim install folder (the one with isaac-sim.bat).
-# The choice is saved to tools/isaac_path.local.txt (not in git, it differs per PC).
-# Run with -ChangePath to pick the folder again.
+# The project root holds an isaac-sim junction (not in git) that points to the Isaac Sim install folder,
+# so project files such as .vscode/settings.json refer to Isaac Sim by a relative path.
+# On first run, or when the junction points nowhere, a folder picker asks for the install folder (the one with isaac-sim.bat)
+# and the junction is created. Run with -ChangePath to pick the folder again.
+# Isaac Sim itself is started from the real install path, not through the junction, so its deep internal paths
+# do not get the long project path in front of them.
 #
 # This file is ASCII only: Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 
@@ -13,7 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$ConfigFile = Join-Path $PSScriptRoot "isaac_path.local.txt"
+$IsaacLink = Join-Path $ProjectRoot "isaac-sim"
 $ExtFolder = Join-Path $ProjectRoot "exts"
 $ExtensionId = "evova.demo"
 $Launcher = "isaac-sim.bat"
@@ -42,17 +45,34 @@ function Select-IsaacFolder {
     }
 }
 
-$IsaacPath = $null
-if (-not $ChangePath -and (Test-Path $ConfigFile)) {
-    $IsaacPath = (Get-Content $ConfigFile -Raw).Trim()
-}
-if (-not (Test-IsaacFolder $IsaacPath)) {
-    $IsaacPath = Select-IsaacFolder
-    Set-Content -Path $ConfigFile -Value $IsaacPath -Encoding ASCII
+# Returns the junction's target, or $null when there is no junction. Throws if a real folder or file is in the way.
+function Get-LinkTarget {
+    $item = Get-Item -LiteralPath $IsaacLink -Force -ErrorAction SilentlyContinue
+    if (-not $item) {
+        return $null
+    }
+    if ($item.LinkType -ne "Junction") {
+        throw "$IsaacLink exists but is not a junction. Move it away and run again."
+    }
+    return [string]($item.Target | Select-Object -First 1)
 }
 
-Write-Host "Isaac Sim : $IsaacPath"
+function Set-Link([string]$Target) {
+    if (Get-LinkTarget) {
+        # Deleting a junction removes only the link, never the folder it points to.
+        [System.IO.Directory]::Delete($IsaacLink)
+    }
+    New-Item -ItemType Junction -Path $IsaacLink -Target $Target | Out-Null
+}
+
+$IsaacPath = Get-LinkTarget
+if ($ChangePath -or -not (Test-IsaacFolder $IsaacPath)) {
+    $IsaacPath = Select-IsaacFolder
+    Set-Link $IsaacPath
+}
+
+Write-Host "Isaac Sim : $IsaacPath (linked at $IsaacLink)"
 Write-Host "Extension : $ExtensionId ($ExtFolder)"
-Start-Process -FilePath (Join-Path $IsaacPath $Launcher) `
+Start-Process -FilePath ([System.IO.Path]::Combine($IsaacPath, $Launcher)) `
     -ArgumentList @("--ext-folder", "`"$ExtFolder`"", "--enable", $ExtensionId) `
     -WorkingDirectory $IsaacPath

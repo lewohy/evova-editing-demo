@@ -15,8 +15,8 @@ wheels/
 # Large 3DGS inputs and generated assets
 data/
 
-# Per-PC Isaac Sim install path chosen by tools/launch_isaac.bat
-tools/isaac_path.local.txt
+# Junction to the per-PC Isaac Sim install, made by tools/launch_isaac.bat
+/isaac-sim
 
 # gss server URL, access token and unfinished job ids (EVOVA GSS window)
 gss.local.json
