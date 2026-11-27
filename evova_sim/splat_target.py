@@ -10,12 +10,17 @@
                 Align                   ply 좌표 보정 (배율, 위쪽 축 → Z, 길이 방향 → +X, 중심과 바닥 → 원점)
                     Splat               변환된 splat .usdc 참조
                     Collider            splat_collider가 붙이는 충돌체
+                    <물체>              물체 묶음(폴더)이면 Splat과 Collider 대신 물체마다 이 prim을 둠
+                        Splat
+                        Collider
 
 3DGS는 숨기거나 비활성화했다가 다시 보이게 하면 렌더러가 데이터를 처음부터 만들어서 5초쯤 걸림.
 그래서 두 3DGS를 모두 불러 둔 채 안 쓰는 쪽을 땅 아래로 치워 두고, 바꿀 때는 위치만 옮겨서 바로 바뀌게 함.
 
 ply는 <Site.data_dir>/<variant>/<이름>.ply에 둠.
-ply마다 좌표 보정값은 ply 옆의 <이름>.align.json에 둠. 없으면 가우시안 분포로 추정해서 만듦.
+여러 물체를 한 번에 다룰 때는 <Site.data_dir>/<variant>/<이름>/ 폴더에 물체마다 ply를 하나씩 둠 (물체 묶음).
+묶음의 ply는 모두 같은 좌표계(한 번에 찍은 장면)여서 보정값 하나를 같이 씀.
+좌표 보정값은 ply나 폴더 옆의 <이름>.align.json에 둠. 없으면 가우시안 분포로 추정해서 만듦.
 """
 
 import builtins
@@ -26,11 +31,12 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 import omni.kit.app
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdShade
 
 from . import splat_collider
 
 VARIANTS = ("raw", "edited")
+COLLIDER_NAME = "Collider"
 SLOT_PATH = "/World/SplatSlot"
 MARKER_PATH = f"{SLOT_PATH}/Marker"
 TARGET_PATH = f"{SLOT_PATH}/Target"
@@ -95,8 +101,30 @@ def splat_path(variant):
     return f"{align_path(variant)}/{SPLAT_PRIM_NAME}"
 
 
-def collider_path(variant):
-    return f"{align_path(variant)}/Collider"
+def object_prim_name(name):
+    """물체 ply 이름으로 만든 prim 이름 (prim 이름에는 -를 못 씀)."""
+    return Tf.MakeValidIdentifier(name)
+
+
+def splat_paths(stage, variant):
+    """variant에 불린 splat prim 경로들. ply 하나면 Align/Splat 하나, 물체 묶음이면 물체마다 하나."""
+    align = stage.GetPrimAtPath(align_path(variant))
+    if not align:
+        return []
+    single = align.GetChild(SPLAT_PRIM_NAME)
+    if single:
+        return [str(single.GetPath())]
+    return [str(c.GetPath().AppendChild(SPLAT_PRIM_NAME)) for c in align.GetChildren() if c.GetChild(SPLAT_PRIM_NAME)]
+
+
+def object_paths(stage, variant):
+    """물체 묶음의 물체 prim 경로들 (물체 이름 순). ply 하나만 불렸으면 빈 목록."""
+    parents = (str(Sdf.Path(p).GetParentPath()) for p in splat_paths(stage, variant))
+    return [p for p in parents if p != align_path(variant)]
+
+
+def collider_paths(stage, variant):
+    return [str(Sdf.Path(p).GetParentPath().AppendChild(COLLIDER_NAME)) for p in splat_paths(stage, variant)]
 
 
 @dataclass
@@ -115,16 +143,41 @@ def variant_dir(project_root, site, variant):
     return os.path.join(project_root, site.data_dir, variant)
 
 
-def list_plys(project_root, site, variant):
-    folder = variant_dir(project_root, site, variant)
+def _ply_names(folder):
     if not os.path.isdir(folder):
         return []
     return sorted(os.path.splitext(f)[0] for f in os.listdir(folder) if f.lower().endswith(".ply"))
 
 
+def list_plys(project_root, site, variant):
+    """불러올 수 있는 이름들: ply 파일과, ply가 든 폴더(물체 묶음)."""
+    folder = variant_dir(project_root, site, variant)
+    if not os.path.isdir(folder):
+        return []
+    # 이름에 .이 든 폴더는 쓰는 중인 묶음이라 뺌 (sample_splat 참고)
+    groups = [n for n in os.listdir(folder) if "." not in n and _ply_names(os.path.join(folder, n))]
+    return sorted(set(_ply_names(folder)) | set(groups))
+
+
+def is_group(project_root, site, variant, name):
+    return os.path.isdir(os.path.join(variant_dir(project_root, site, variant), name))
+
+
+def group_objects(project_root, site, variant, name):
+    """물체 묶음 폴더 안의 물체 ply 이름들."""
+    return _ply_names(os.path.join(variant_dir(project_root, site, variant), name))
+
+
 def asset_files(project_root, site, variant, name):
+    """(ply, 변환된 .usdc, 보정 파일). 물체 묶음이면 ply와 .usdc 자리는 쓰지 않고 보정 파일만 씀."""
     base = os.path.join(variant_dir(project_root, site, variant), name)
     return base + ".ply", base + SPLAT_SUFFIX, base + ALIGN_SUFFIX
+
+
+def object_files(project_root, site, variant, name, obj):
+    """물체 묶음 안의 물체 하나의 (ply, 변환된 .usdc)."""
+    base = os.path.join(variant_dir(project_root, site, variant), name, obj)
+    return base + ".ply", base + SPLAT_SUFFIX
 
 
 # --- 좌표 보정 ---
@@ -182,9 +235,10 @@ def apply_alignment(stage, variant, alignment):
 
 
 def splat_arrays(stage, variant):
-    prim = stage.GetPrimAtPath(splat_path(variant))
-    positions = np.asarray(prim.GetAttribute("positions").Get(), dtype=np.float64)
-    opacities = np.asarray(prim.GetAttribute("opacities").Get(), dtype=np.float64)
+    """불린 모든 splat의 위치와 불투명도 (물체 묶음이면 모두 이어 붙임. 묶음은 좌표계가 같음)."""
+    prims = [stage.GetPrimAtPath(p) for p in splat_paths(stage, variant)]
+    positions = np.concatenate([np.asarray(p.GetAttribute("positions").Get(), dtype=np.float64) for p in prims])
+    opacities = np.concatenate([np.asarray(p.GetAttribute("opacities").Get(), dtype=np.float64) for p in prims])
     return positions, opacities
 
 
@@ -265,9 +319,10 @@ def shown_variant(stage):
 
 def deactivate_colliders(stage):
     for variant in VARIANTS:
-        prim = stage.GetPrimAtPath(collider_path(variant))
-        if prim:
-            prim.SetActive(False)
+        for path in collider_paths(stage, variant):
+            prim = stage.GetPrimAtPath(path)
+            if prim:
+                prim.SetActive(False)
 
 
 def _set_translate(prim, offset):
@@ -336,8 +391,24 @@ def _run_in_background(work, on_finished):
     holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(poll)
 
 
+def _sources(project_root, site, variant, name):
+    """불러올 (prim 경로, ply, .usdc) 목록. ply 하나면 Align/Splat 하나, 물체 묶음이면 물체마다 하나."""
+    if not is_group(project_root, site, variant, name):
+        ply_path, usdc_path, _ = asset_files(project_root, site, variant, name)
+        return [(splat_path(variant), ply_path, usdc_path)]
+    return [
+        (
+            f"{align_path(variant)}/{object_prim_name(obj)}/{SPLAT_PRIM_NAME}",
+            *object_files(project_root, site, variant, name, obj),
+        )
+        for obj in group_objects(project_root, site, variant, name)
+    ]
+
+
 def prepare(stage, project_root, site, variant, name, fallback_alignment, on_status, on_done):
-    """<site.data_dir>/<variant>/<name>.ply를 불러 둠. 이미 같은 이름이 불려 있으면 아무것도 안 함.
+    """<site.data_dir>/<variant>/<name>.ply(또는 물체 묶음 폴더 <name>/)를 불러 둠.
+
+    이미 같은 이름이 불려 있으면 아무것도 안 함.
 
     새로 불러오면 땅 아래 대기 위치에 둠 (보이는 중이던 variant면 자리에 그대로 둠).
     .usdc가 없으면 백그라운드에서 변환함.
@@ -345,7 +416,8 @@ def prepare(stage, project_root, site, variant, name, fallback_alignment, on_sta
     보정값은 <name>.align.json → fallback_alignment → 자동 추정 순서로 정하고, 자동 추정이면 파일로 남김.
     on_done(alignment or None, fresh)는 메인 스레드에서 불림. fresh는 렌더러가 새로 그려야 하는지 여부임.
     """
-    ply_path, usdc_path, align_file = asset_files(project_root, site, variant, name)
+    align_file = asset_files(project_root, site, variant, name)[2]
+    sources = _sources(project_root, site, variant, name)
 
     def place():
         ensure_slot(stage, site)
@@ -355,14 +427,16 @@ def prepare(stage, project_root, site, variant, name, fallback_alignment, on_sta
             UsdGeom.XformCommonAPI(root).SetTranslate(Gf.Vec3d(*PARK_OFFSET))
         fresh = loaded_name(stage, variant) != name
         if fresh:
-            collider = stage.GetPrimAtPath(collider_path(variant))
-            if collider:
-                collider.SetActive(False)
-            splat = stage.DefinePrim(splat_path(variant))
-            refs = splat.GetReferences()
-            refs.ClearReferences()
+            # 이전 3DGS와 충돌체를 모두 지움 (ply 하나와 물체 묶음 사이를 바꿀 때 구조가 다름)
+            align = stage.GetPrimAtPath(align_path(variant))
+            for child in align.GetAllChildren() if align else ():
+                stage.RemovePrim(child.GetPath())
             root_dir = os.path.dirname(stage.GetRootLayer().realPath)
-            refs.AddReference(os.path.relpath(usdc_path, root_dir).replace(os.sep, "/"))
+            for path, _ply, usdc_path in sources:
+                splat = stage.DefinePrim(path)
+                refs = splat.GetReferences()
+                refs.ClearReferences()
+                refs.AddReference(os.path.relpath(usdc_path, root_dir).replace(os.sep, "/"))
             root.SetCustomDataByKey(NAME_KEY, name)
 
         alignment = load_alignment(align_file) or fallback_alignment
@@ -370,17 +444,26 @@ def prepare(stage, project_root, site, variant, name, fallback_alignment, on_sta
             alignment = estimate_alignment(*splat_arrays(stage, variant), site.object_length_m)
             save_alignment(align_file, alignment)
         apply_alignment(stage, variant, alignment)
+        # 물체 묶음의 물체 prim은 Splat을 정의할 때 타입 없이 저절로 생기는데, 그러면 변환이 무시됨.
+        # 집어 옮길 때 변환을 쓰므로 Xform으로 정의함 (예전에 불러 저장한 장면도 고쳐짐).
+        for path, _ply, _usdc in sources:
+            parent = Sdf.Path(path).GetParentPath()
+            if parent != Sdf.Path(align_path(variant)):
+                UsdGeom.Xform.Define(stage, parent)
         on_done(alignment, fresh)
 
-    if os.path.exists(usdc_path):
+    missing = [(ply, usdc) for _path, ply, usdc in sources if not os.path.exists(usdc)]
+    if sources and not missing:
         place()
         return
-    if not os.path.exists(ply_path):
-        on_status(f"missing {site.data_dir}/{variant}/{name}.ply")
+    absent = [ply for ply, _usdc in missing if not os.path.exists(ply)]
+    if not sources or absent:
+        shown = os.path.relpath(absent[0], project_root) if absent else f"{site.data_dir}/{variant}/{name}"
+        on_status(f"missing {shown.replace(os.sep, '/')}")
         on_done(None, False)
         return
 
-    on_status(f"converting {name}.ply...")
+    on_status(f"converting {name} ({len(missing)} .ply)..." if len(sources) > 1 else f"converting {name}.ply...")
 
     def finished(error):
         if error:
@@ -390,14 +473,19 @@ def prepare(stage, project_root, site, variant, name, fallback_alignment, on_sta
             place()
 
     # 같은 파일을 변환 중이면 새로 변환하지 않고 끝나기를 기다림
+    key = asset_files(project_root, site, variant, name)[1]
     converting = builtins.__dict__.setdefault(CONVERTING_KEY, {})
-    if usdc_path in converting:
-        converting[usdc_path].append(finished)
+    if key in converting:
+        converting[key].append(finished)
         return
-    converting[usdc_path] = [finished]
+    converting[key] = [finished]
 
     def all_finished(error):
-        for callback in converting.pop(usdc_path, []):
+        for callback in converting.pop(key, []):
             callback(error)
 
-    _run_in_background(lambda: convert(ply_path, usdc_path), all_finished)
+    def convert_all():
+        for ply, usdc in missing:
+            convert(ply, usdc)
+
+    _run_in_background(convert_all, all_finished)

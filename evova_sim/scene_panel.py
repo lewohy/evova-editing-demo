@@ -42,6 +42,8 @@ SCENES = {scene.NAME: scene for scene in (drive_scene, robot_scene)}
 DEFAULT_SCENE = drive_scene.NAME
 
 BUILD_DURATION_S = 6.0
+BUILD_MIN_EACH_S = 1.5  # 물체 묶음은 물체마다 최소 이만큼 보여줌
+# 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
 SHOW_COLLIDER_MESH = True
@@ -468,59 +470,68 @@ class Panel:
         method = METHODS[self.method_collection.model.as_int]
         build = self.build_state
 
-        def ready(animation):
-            self.state["busy"] = None
-            self.status("collider", f"Collider: building {method} ({animation.final_mesh.faces} faces)...")
-
         def failed(error):
             self.state["busy"] = None
             build["running"] = False
             self.status("collider", f"Collider: {method} failed ({error})")
 
-        def done(_path, collider_file):
-            build["running"] = False
-            self.status("collider", f"Collider: {method} ({os.path.basename(collider_file)})")
+        # 물체 묶음이면 물체마다 차례로 만듦 (애니메이션은 한 번에 하나씩 돌고, 전체 시간을 물체 수로 나눠 씀)
+        splats = splat_target.splat_paths(stage, shown)
+        duration = max(BUILD_DURATION_S / len(splats), BUILD_MIN_EACH_S)
 
-        # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+        def build_next(index):
+            if not build["running"]:
+                return  # 취소됨
+            if index == len(splats):
+                build["running"] = False
+                return
+            count = f" {index + 1}/{len(splats)}" if len(splats) > 1 else ""
+
+            def ready(animation):
+                self.state["busy"] = None
+                self.status("collider", f"Collider{count}: building {method} ({animation.final_mesh.faces} faces)...")
+
+            def done(_path, collider_file):
+                self.status("collider", f"Collider{count}: {method} ({os.path.basename(collider_file)})")
+                build_next(index + 1)
+
+            # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+            self.state["busy"] = f"Computing {method} collider{count}..."
+            self.status("collider", f"Collider{count}: computing {method}...")
+            collider_animation.animate_splat_collider(
+                stage,
+                splats[index],
+                method=method,
+                duration_s=duration,
+                voxel_size_m=self.site.collider_voxel_m,
+                alpha_m=self.site.collider_alpha_m,
+                downsample_m=self.site.collider_downsample_m,
+                collider_name=splat_target.COLLIDER_NAME,
+                visible=SHOW_COLLIDER_MESH,
+                on_done=done,
+                on_ready=ready,
+                on_error=failed,
+            )
+
         build["running"] = True
-        self.state["busy"] = f"Computing {method} collider..."
-        self.status("collider", f"Collider: computing {method}...")
-        collider_animation.animate_splat_collider(
-            stage,
-            splat_target.splat_path(shown),
-            method=method,
-            duration_s=BUILD_DURATION_S,
-            voxel_size_m=self.site.collider_voxel_m,
-            alpha_m=self.site.collider_alpha_m,
-            downsample_m=self.site.collider_downsample_m,
-            collider_name=os.path.basename(splat_target.collider_path(shown)),
-            visible=SHOW_COLLIDER_MESH,
-            on_done=done,
-            on_ready=ready,
-            on_error=failed,
-        )
+        build_next(0)
         return lambda: build["running"]
 
-    def _collider_prim(self):
+    def _collider_prims(self):
         stage = self.stage()
         shown = splat_target.shown_variant(stage)
-        prim = stage.GetPrimAtPath(splat_target.collider_path(shown)) if shown else None
-        return prim if prim and prim.IsActive() else None
+        prims = [stage.GetPrimAtPath(p) for p in splat_target.collider_paths(stage, shown)] if shown else []
+        return [p for p in prims if p and p.IsActive()]
 
     def on_toggle_collider(self):
-        prim = self._collider_prim()
-        if not prim:
+        prims = self._collider_prims()
+        if not prims:
             self.status("collider", "Collider: none (press Build)")
             return
-        img = UsdGeom.Imageable(prim)
-        if img.ComputeVisibility() == UsdGeom.Tokens.invisible:
-            img.MakeVisible()
-        else:
-            img.MakeInvisible()
+        self.set_collider_visible(UsdGeom.Imageable(prims[0]).ComputeVisibility() == UsdGeom.Tokens.invisible)
 
     def set_collider_visible(self, visible):
-        prim = self._collider_prim()
-        if prim:
+        for prim in self._collider_prims():
             img = UsdGeom.Imageable(prim)
             img.MakeVisible() if visible else img.MakeInvisible()
 
@@ -562,6 +573,7 @@ class Panel:
                 ui.Label("Collider", width=70)
                 for method in METHODS:
                     self.lock(ui.RadioButton(text=method.capitalize(), radio_collection=self.method_collection))
+            self.method_collection.model.set_value(METHODS.index(getattr(self.scene, "COLLIDER_METHOD", METHODS[0])))
             with ui.HStack(height=26, spacing=6):
                 ui.Spacer(width=70)
                 self.camera_button("Build", "build", self.on_build)
