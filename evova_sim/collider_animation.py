@@ -4,7 +4,7 @@
 - convex: 중심에서 가까운 점부터 넣으면서 볼록 껍질을 다시 계산함.
   껍질이 바깥으로 커지고, 멀리 떨어진 잡티가 마지막에 껍질을 부풀림.
 - alpha, voxel: 완성된 표면을 중심에서 가까운 면부터 차례로 드러냄.
-충돌체를 만드는 데 쓰는 splat 점은 와이어 꼭짓점처럼 와이어 색의 작은 점으로 보임.
+자라는 메시의 꼭짓점은 와이어 색의 작은 점으로 보임.
 정점에 새 선이 이어지면 그 선이 정점 쪽에서 가장 밝고 바깥으로 옅어지는 네온 빛을 내다가 정점 쪽으로 줄며 사라짐.
 점과 빛나는 선은 와이어 표시 방식을 따름 (3D는 장면의 점과 선 prim, 기즈모는 화면 픽셀 점과 선).
 
@@ -26,13 +26,12 @@ DEFAULT_DURATION_S = 6.0
 DEFAULT_HOLD_S = 1.0
 PREVIEW_MESH_NAME = "ColliderPreview"
 PREVIEW_POINTS_NAME = "ColliderPreviewPoints"
-PREVIEW_GLOW_NAME = "ColliderPreviewGlow"  # 뒤에 단계 번호, 번짐은 Halo를 붙임
+PREVIEW_GLOW_NAME = "ColliderPreviewGlow"  # 뒤에 단계 번호를 붙임
 PREVIEW_WIRE_NAME = "ColliderPreviewWire"
 PREVIEW_MESH_COLOR = (1.0, 0.2, 0.8)
-PREVIEW_MAX_POINTS = 20000
 # 정점에 새 선이 이어지면, 그 선이 정점에서부터 선 길이의 GLOW_FRACTION만큼 빛나고 GLOW_S 동안 정점 쪽으로 줄며 사라짐
 GLOW_S = 0.8
-GLOW_FRACTION = 0.6
+GLOW_FRACTION = 0.4
 CONVEX_INITIAL_POINTS = 64
 RUNNING_KEY = "_evova_collider_animation"
 PENDING_KEY = "_evova_collider_pending"
@@ -74,12 +73,10 @@ class _Animation:
         self.mesh_path = parent.AppendChild(PREVIEW_MESH_NAME)
         self.points_path = parent.AppendChild(PREVIEW_POINTS_NAME)
         self.wire_path = parent.AppendChild(PREVIEW_WIRE_NAME)
-        # (단계, 번짐 여부) → 빛나는 선 prim 경로
-        self.glow_paths = {
-            (level, halo): parent.AppendChild(f"{PREVIEW_GLOW_NAME}{'Halo' if halo else ''}{level}")
-            for level in range(len(display_settings.GLOW_LEVEL_OPACITY))
-            for halo in (False, True)
-        }
+        # 단계별 빛나는 선 prim 경로 (정점 쪽 단계부터)
+        self.glow_paths = [
+            parent.AppendChild(f"{PREVIEW_GLOW_NAME}{level}") for level in range(len(display_settings.GLOW_LEVELS))
+        ]
         self.local_xform = UsdGeom.Xformable(prim).GetLocalTransformation()
         self.to_world = np.array(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
 
@@ -118,9 +115,6 @@ class _Animation:
         display_settings.ensure_glow_materials(self.stage, settings)
         scale = self.splat_points.world_scale
         wire_width = settings.wire_width_mm / 1000.0 / scale
-        shown = self.splat_points.points
-        if len(shown) > PREVIEW_MAX_POINTS:
-            shown = shown[np.linspace(0, len(shown) - 1, PREVIEW_MAX_POINTS).astype(np.int64)]
         with self._session():
             mesh = UsdGeom.Mesh.Define(self.stage, self.mesh_path)
             mesh.CreateDisplayColorAttr([Gf.Vec3f(*PREVIEW_MESH_COLOR)])
@@ -131,33 +125,24 @@ class _Animation:
             self._follow_splat(wire)
             display_settings.style_wire(self.stage, wire.GetPrim(), settings)
 
-            # splat 점: 와이어 꼭짓점처럼 와이어 재질의 작은 점 (기즈모 방식이면 화면 점으로 따로 그림)
+            # 메시 꼭짓점: 와이어 재질의 작은 점, 매 프레임 바꿈 (기즈모 방식이면 화면 점으로 따로 그림)
             points = UsdGeom.Points.Define(self.stage, self.points_path)
-            points.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(shown.astype(np.float32)))
+            points.CreatePointsAttr(Vt.Vec3fArray())
             points.CreateWidthsAttr([float(wire_width * display_settings.POINT_WIDTH_SCALE)])
             points.SetWidthsInterpolation(UsdGeom.Tokens.constant)
             self._style_emissive(points, display_settings.WIRE_MATERIAL_PATH, display_settings.ensure_wire_material)
 
-            # 빛나는 선: 단계마다 심과 번짐 prim을 두고 매 프레임 선분만 바꿈
-            for (level, halo), path in self.glow_paths.items():
+            # 빛나는 선: 단계마다 prim을 두고 매 프레임 선분만 바꿈
+            for level, path in enumerate(self.glow_paths):
                 curves = UsdGeom.BasisCurves.Define(self.stage, path)
                 display_settings.set_segments(curves.GetPrim(), np.zeros((0, 3)), np.zeros((0, 3)))
-                factor = display_settings.GLOW_HALO_SCALE if halo else display_settings.GLOW_CORE_SCALE
-                curves.CreateWidthsAttr([float(wire_width * factor)])
+                curves.CreateWidthsAttr([float(wire_width * display_settings.GLOW_LEVELS[level][2])])
                 curves.SetWidthsInterpolation(UsdGeom.Tokens.constant)
                 self._style_emissive(
                     curves,
-                    display_settings.glow_material_path(level, halo),
+                    display_settings.glow_material_path(level),
                     lambda stage, s: display_settings.ensure_glow_materials(stage, s),
                 )
-        if self.gizmo:
-            from . import gizmo_wires
-
-            world = (np.c_[shown, np.ones(len(shown))] @ self.to_world)[:, :3]
-            size = float(settings.wire_width_px * display_settings.POINT_WIDTH_SCALE)
-            gizmo_wires.debug_draw().draw_points(
-                [tuple(p) for p in world.tolist()], [(*settings.wire_color, 1.0)] * len(world), [size] * len(world)
-            )
 
     def _follow_splat(self, geom):
         UsdGeom.Xformable(geom).ClearXformOpOrder()
@@ -174,7 +159,7 @@ class _Animation:
 
     def _remove_preview(self):
         with self._session():
-            for path in (self.mesh_path, self.wire_path, self.points_path, *self.glow_paths.values()):
+            for path in (self.mesh_path, self.wire_path, self.points_path, *self.glow_paths):
                 if self.stage.GetPrimAtPath(path):
                     self.stage.RemovePrim(path)
         if self.gizmo:
@@ -207,6 +192,26 @@ class _Animation:
         idx = np.concatenate([np.arange(s, s + c) for s, c in zip(starts[shown], counts, strict=True)])
         progress = splat_collider.ColliderMesh(mesh.vertices, counts, mesh.face_indices[idx])
         return progress, np.arange(len(mesh.vertices))
+
+    def _draw_vertices(self, mesh):
+        """지금 메시가 쓰는 꼭짓점을 점으로 그림."""
+        corners = mesh.vertices[np.unique(mesh.face_indices)]
+        if not self.gizmo:
+            with self._session():
+                self.stage.GetPrimAtPath(self.points_path).GetAttribute("points").Set(
+                    Vt.Vec3fArray.FromNumpy(corners.astype(np.float32))
+                )
+            return
+        from . import gizmo_wires
+
+        world = (np.c_[corners, np.ones(len(corners))] @ self.to_world)[:, :3]
+        settings = self.settings
+        size = float(settings.wire_width_px * display_settings.POINT_WIDTH_SCALE)
+        draw = gizmo_wires.debug_draw()
+        draw.clear_points()
+        draw.draw_points(
+            [tuple(p) for p in world.tolist()], [(*settings.wire_color, 1.0)] * len(world), [size] * len(world)
+        )
 
     def _glow_segments(self, mesh, ids, now):
         """새로 이어진 선마다 빛나는 부분 (시작점 배열, 끝점 배열). 시작점은 새 정점 쪽임."""
@@ -241,32 +246,31 @@ class _Animation:
         return start, start + (mesh.vertices[target] - start) * length[:, None]
 
     def _draw_glow(self, start, end):
-        """빛나는 부분을 단계로 나눠 정점 쪽부터 옅어지게 그림."""
-        levels = len(display_settings.GLOW_LEVEL_OPACITY)
+        """빛나는 부분을 단계로 나눠 정점 쪽은 밝고 굵게, 바깥은 와이어 색에 가깝고 가늘게 그림."""
+        levels = len(display_settings.GLOW_LEVELS)
         pieces = [
             (start + (end - start) * (k / levels), start + (end - start) * ((k + 1) / levels)) for k in range(levels)
         ]
         if not self.gizmo:
             with self._session():
-                for (level, _halo), path in self.glow_paths.items():
+                for level, path in enumerate(self.glow_paths):
                     display_settings.set_segments(self.stage.GetPrimAtPath(path), *pieces[level])
             return
         from . import gizmo_wires
 
         settings = self.settings
         lines = ([], [], [], [])
-        # 번짐을 먼저 그리고 그 위에 심을 그림
-        for halo in (True, False):
-            factor = display_settings.GLOW_HALO_SCALE if halo else display_settings.GLOW_CORE_SCALE
-            width = float(settings.wire_width_px * factor)
-            for level, (a, b) in enumerate(pieces):
-                if not len(a):
-                    continue
-                color = (*settings.glow_color, display_settings.glow_opacity(level, halo))
-                lines[0].extend(tuple(p) for p in (np.c_[a, np.ones(len(a))] @ self.to_world)[:, :3].tolist())
-                lines[1].extend(tuple(p) for p in (np.c_[b, np.ones(len(b))] @ self.to_world)[:, :3].tolist())
-                lines[2].extend([color] * len(a))
-                lines[3].extend([width] * len(a))
+        # 바깥 단계를 먼저 그리고 정점 쪽 단계를 위에 그림
+        for level in reversed(range(levels)):
+            a, b = pieces[level]
+            if not len(a):
+                continue
+            color = (*display_settings.glow_level_color(settings, level), 1.0)
+            width = float(settings.wire_width_px * display_settings.GLOW_LEVELS[level][2])
+            lines[0].extend(tuple(p) for p in (np.c_[a, np.ones(len(a))] @ self.to_world)[:, :3].tolist())
+            lines[1].extend(tuple(p) for p in (np.c_[b, np.ones(len(b))] @ self.to_world)[:, :3].tolist())
+            lines[2].extend([color] * len(a))
+            lines[3].extend([width] * len(a))
         gizmo_wires.set_overlay(lines)
 
     def begin(self):
@@ -291,6 +295,7 @@ class _Animation:
                     self.stage.GetPrimAtPath(self.wire_path), mesh.vertices, mesh.face_counts, mesh.face_indices
                 )
             display_settings.mark_gizmo_dirty()
+            self._draw_vertices(mesh)
             self._draw_glow(*self._glow_segments(mesh, ids, elapsed))
         if elapsed >= duration + self.options["hold_s"]:
             self.finish(attach=True)

@@ -25,17 +25,16 @@ MDL_MATERIAL = "OmniPBR"
 FILL_EMISSIVE_INTENSITY = 300.0
 # 3D 와이어는 발광만으로 색을 내므로, 고른 색 밝기가 그대로 나오도록 세게 둠 (8000이면 도로에 빛이 번짐)
 WIRE_EMISSIVE_INTENSITY = 4000.0
-# 충돌체를 만드는 과정에 보이는 splat 점.
+# 충돌체를 만드는 과정에 보이는 메시 꼭짓점.
 # 와이어 꼭짓점처럼 와이어 재질로 그리고, 크기는 와이어 굵기(3D는 mm, 기즈모는 px)의 배수임.
 POINT_WIDTH_SCALE = 2.0
-# 생성 과정에서 정점에 새로 이어진 선의 네온 빛.
-# 정점에서 바깥으로 단계마다 옅어지게(그라데이션) 그리고, 각 단계를 가는 심과 굵고 반투명한 번짐 두 겹으로 그림.
+# 생성 과정에서 정점에 새로 이어진 선의 네온 빛. 정점에서 바깥으로 단계를 나눠, 정점 쪽은 흰빛이 섞인 빛 색으로 굵게,
+# 바깥으로 갈수록 와이어 색에 가깝고 가늘게 그림 (그라데이션).
+# 반투명하게 옅어지게 하면 밝은 배경(흰 차) 위에서 오히려 어둡고 탁하게 보여서, 색과 굵기로만 바꿈.
 GLOW_MATERIAL_PATH = "/World/Looks/EvovaColliderGlow"
-GLOW_LEVEL_OPACITY = (1.0, 0.65, 0.35, 0.12)  # 정점 쪽 단계부터
-GLOW_CORE_SCALE = 1.5  # 와이어 굵기의 배수
-GLOW_HALO_SCALE = 5.0
-GLOW_HALO_OPACITY = 0.3  # 번짐은 단계 불투명도에 이 값을 곱함
-GLOW_EMISSIVE_INTENSITY = 8000.0  # 단계 불투명도를 곱해서 바깥 단계일수록 어둡게 함
+# 정점 쪽 단계부터 (흰색 섞는 비율, 와이어 색 섞는 비율, 와이어 굵기의 배수)
+GLOW_LEVELS = ((0.35, 0.0, 1.6), (0.0, 0.0, 1.4), (0.0, 0.4, 1.2), (0.0, 0.75, 1.0))
+GLOW_EMISSIVE_INTENSITY = WIRE_EMISSIVE_INTENSITY  # 더 세면 색이 날아가 흰색으로 보임
 NO_SHADOW_PRIMVAR = "doNotCastShadows"
 
 
@@ -165,22 +164,24 @@ def _ensure_emissive(stage, path, color, intensity, opacity):
     return material
 
 
-def glow_material_path(level, halo):
-    return f"{GLOW_MATERIAL_PATH}{'Halo' if halo else ''}{level}"
+def glow_material_path(level):
+    return f"{GLOW_MATERIAL_PATH}{level}"
 
 
-def glow_opacity(level, halo):
-    return GLOW_LEVEL_OPACITY[level] * (GLOW_HALO_OPACITY if halo else 1.0)
+def glow_level_color(settings, level):
+    white, wire, _width = GLOW_LEVELS[level]
+    color = np.array(settings.glow_color, dtype=np.float64)
+    color = color + (1.0 - color) * white
+    color = color + (np.array(settings.wire_color) - color) * wire
+    return tuple(float(c) for c in color)
 
 
 def ensure_glow_materials(stage, settings):
-    """빛나는 선의 단계별 재질 (심과 번짐). 경로 순서는 (단계, 번짐 여부)임."""
-    for level in range(len(GLOW_LEVEL_OPACITY)):
-        for halo in (False, True):
-            opacity = glow_opacity(level, halo)
-            _ensure_emissive(
-                stage, glow_material_path(level, halo), settings.glow_color, GLOW_EMISSIVE_INTENSITY * opacity, opacity
-            )
+    """빛나는 선의 단계별 재질."""
+    for level in range(len(GLOW_LEVELS)):
+        _ensure_emissive(
+            stage, glow_material_path(level), glow_level_color(settings, level), GLOW_EMISSIVE_INTENSITY, 1.0
+        )
 
 
 def material(stage, path, ensure_fn):
