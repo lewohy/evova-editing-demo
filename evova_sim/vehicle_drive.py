@@ -222,7 +222,9 @@ def vehicle_position(controller):
         result = get_physx_interface().get_rigidbody_transformation(controller.vehicle_path)
         if result and result.get("ret_val"):
             return tuple(result["position"])
-    prim = omni.usd.get_context().get_stage().GetPrimAtPath(controller.vehicle_path)
+    # 장면을 여는 동안에는 몇 프레임 동안 열린 장면이 없음
+    stage = omni.usd.get_context().get_stage()
+    prim = stage.GetPrimAtPath(controller.vehicle_path) if stage else None
     if not prim:
         return None
     return tuple(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation())
