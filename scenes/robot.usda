@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (1.4999999999999998, -1.5999999999999999, 1.1)
-                double3 target = (-0.24999999340674872, -1.0666883598631216e-8, 0.34999996185973026)
+                double3 position = (2, -1.6, 1.1)
+                double3 target = (0.25, 0, 0.35)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -93,19 +93,6 @@ def Xform "World"
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor = (0.05, 0.055, 0.065)
                 float inputs:roughness = 0.85
-                token outputs:surface
-            }
-        }
-
-        def Material "EvovaBlock"
-        {
-            token outputs:surface.connect = </World/Looks/EvovaBlock/Shader.outputs:surface>
-
-            def Shader "Shader"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor = (1, 0.35, 0.05)
-                float inputs:roughness = 0.5
                 token outputs:surface
             }
         }
@@ -255,30 +242,17 @@ def Xform "World"
         }
     }
 
-    def Cube "Block" (
-        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsRigidBodyAPI", "PhysicsCollisionAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
-    )
-    {
-        rel material:binding = </World/Looks/EvovaBlock>
-        rel physics:filteredPairs = [
-            </World/Franka/panda_leftfinger>,
-            </World/Franka/panda_rightfinger>,
-        ]
-        float physics:mass = 0.05
-        color3f[] primvars:displayColor = [(1, 0.35, 0.05)]
-        double size = 0.04
-        double3 xformOp:translate = (0.4, -0.3, 0.02)
-        uniform token[] xformOpOrder = ["xformOp:translate"]
-    }
-
     def Xform "SplatSlot"
     {
         float3 xformOp:rotateXYZ = (0, 0, 0)
         double3 xformOp:translate = (0.5, 0, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
-        def Xform "Target"
+        def Xform "Target" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+        )
         {
+            bool physics:kinematicEnabled = 1
         }
 
         def Cube "Marker" (
@@ -288,8 +262,8 @@ def Xform "World"
             rel material:binding = </World/Looks/EvovaSlotMarker>
             bool primvars:doNotCastShadows = 1
             double size = 1
-            float3 xformOp:scale = (0.3, 0.3, 0.3)
-            double3 xformOp:translate = (0, 0, 0.15)
+            float3 xformOp:scale = (0.1, 0.05, 0.18)
+            double3 xformOp:translate = (0, 0, 0.09)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
         }
     }
@@ -392,10 +366,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (-8.326672684688672e-17, -5.5511151231257815e-17, -2.4869660230891775)
+    custom uniform vector3d omni:kit:centerOfInterest = (-2.7755575615628907e-17, -5.5511151231257815e-17, -2.4869660230891775)
     float3 xformOp:rotateXYZ = (72.44794, -3.1805547e-15, 47.56377)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (1.4999999999999998, -1.5999999999999999, 1.1)
+    double3 xformOp:translate = (2, -1.6, 1.1)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 

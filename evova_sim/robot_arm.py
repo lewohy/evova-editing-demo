@@ -153,13 +153,19 @@ class Arm:
         for joint, value in zip(self.joints, np.degrees(self.command), strict=True):
             PhysxSchema.JointStateAPI.Apply(joint, "angular").CreatePositionAttr().Set(float(value))
 
-    def measured_tcp(self):
-        """재생 중 실제 손끝 위치 (로봇 바닥 기준). 읽지 못하면 None."""
+    def hand_pose(self):
+        """재생 중 손(panda_hand)의 월드 위치(Gf.Vec3d)와 회전(Gf.Matrix3d, 행이 손의 X, Y, Z축). 읽지 못하면 None."""
         result = omni.physx.get_physx_interface().get_rigidbody_transformation(self.hand_path)
         if not result or not result.get("ret_val"):
             return None
         p, r = result["position"], result["rotation"]  # 회전은 (x, y, z, w)
-        rot = Gf.Matrix3d(Gf.Quatd(r[3], r[0], r[1], r[2]))
-        z_axis = rot.GetRow(2)  # Gf는 행 벡터 방식이라 2번째 행이 손의 Z축임
-        tip = Gf.Vec3d(p[0], p[1], p[2]) + z_axis * TCP_OFFSET
+        return Gf.Vec3d(p[0], p[1], p[2]), Gf.Matrix3d(Gf.Quatd(r[3], r[0], r[1], r[2]))
+
+    def measured_tcp(self):
+        """재생 중 실제 손끝 위치 (로봇 바닥 기준). 읽지 못하면 None."""
+        pose = self.hand_pose()
+        if pose is None:
+            return None
+        position, rotation = pose
+        tip = position + rotation.GetRow(2) * TCP_OFFSET  # Gf는 행 벡터 방식이라 2번째 행이 손의 Z축임
         return self.to_base(tuple(tip))

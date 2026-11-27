@@ -2,8 +2,8 @@
 
 메시 표면에 텍스처 색을 입힌 납작한 가우시안을 고르게 뿌림.
 - edited: 표면 가우시안만 있음. EVOVA로 잡티를 지운 결과에 해당함.
-- raw: 같은 표면에 실제 3DGS에서 흔한 floater(허공에 뜬 불투명한 가우시안 덩어리와 흩어진 점)를 더함.
-  충돌체를 만들면 floater가 물체 위에 보이지 않는 혹을 만들어서, 그 위에 놓은 물건이 허공에 걸림.
+- raw: 같은 표면에 실제 3DGS에서 흔한 floater(윗면 위에 뜬 덩어리, 옆면에 낀 보풀, 둘레에 흩어진 점)를 더함.
+  충돌체를 만들면 floater가 물체를 부풀려서, 물체를 집으려고 내려가던 손이 물체에 닿기 전에 허공에서 막힘.
 
 두 파일은 같은 이름으로 <data>/raw/, <data>/edited/에 쓰고, 자리 좌표에 바로 맞도록 보정 파일(.align.json)도 같이 씀.
 """
@@ -17,8 +17,11 @@ from pxr import Usd, UsdGeom, UsdShade
 
 from . import splat_target
 
-NAME = "sample_cracker_box"
-ASSET = "/Isaac/Props/YCB/Axis_Aligned/003_cracker_box.usd"
+NAME = "sample_sugar_box"
+LABEL = "Isaac sugar box"
+ASSET = "/Isaac/Props/YCB/Axis_Aligned/004_sugar_box.usd"
+# 에셋은 눕혀 있어서 X축으로 돌려 세움 (바닥 9.3 x 4.5cm, 높이 17.6cm). 그리퍼는 4.5cm 쪽(Y)을 집음.
+ASSET_ROTATE_X_DEG = 90.0
 TEXTURE_INPUT = "diffuse_texture"
 FALLBACK_COLOR = (0.6, 0.6, 0.6)
 SEED = 7
@@ -30,16 +33,17 @@ DISK_SCALE = 0.9  # 원판 반지름 = 간격 x 이 값
 DISK_THICKNESS_M = 0.0003
 SURFACE_OPACITY = 0.98
 
-# raw에만 넣는 floater. 덩어리는 (물체 윗면 중심 기준 위치, 반지름, 개수). 블록을 놓는 윗면 가운데 위에 둠.
-FLOATER_CLUSTERS = (
-    ((0.01, 0.0, 0.06), 0.03, 600),
-    ((-0.04, 0.05, 0.035), 0.015, 150),
-)
+# raw에만 넣는 floater. 덩어리는 (물체 윗면 중심 기준 위치, 반지름, 개수). 손이 내려오는 윗면 가운데 위에 둠.
+FLOATER_CLUSTERS = (((0.0, 0.0, 0.03), 0.025, 500),)
+# 옆면(±Y, 손가락이 내려가는 쪽)에 낀 보풀: 면에서 떨어진 거리 범위, 한 면의 개수, 물체 높이에 대한 시작 높이 비율
+SIDE_FUZZ_GAP_M = (0.004, 0.03)
+SIDE_FUZZ_COUNT = 400
+SIDE_FUZZ_FROM = 0.45
 # 물체 둘레에 흩어진 floater: 물체 상자를 이만큼 넓힌 범위 안, 표면에서 STRAY_GAP_M보다 먼 곳
 STRAY_COUNT = 250
 STRAY_MARGIN_M = 0.1
 STRAY_GAP_M = 0.02
-FLOATER_SCALE_M = (0.003, 0.01)
+FLOATER_SCALE_M = (0.0015, 0.005)
 FLOATER_OPACITY = (0.55, 0.95)
 FLOATER_DARKEN = 0.75
 
@@ -117,6 +121,9 @@ def read_surface(url):
     if stage is None:
         raise RuntimeError(f"could not open {url}")
     meters = UsdGeom.GetStageMetersPerUnit(stage)
+    angle = np.radians(ASSET_ROTATE_X_DEG)
+    rotate = np.eye(4)
+    rotate[1:3, 1:3] = ((np.cos(angle), -np.sin(angle)), (np.sin(angle), np.cos(angle)))
     cache = UsdGeom.XformCache(Usd.TimeCode.Default())
     parts = []
     for prim in stage.Traverse():
@@ -124,6 +131,7 @@ def read_surface(url):
             continue
         to_world = np.array(cache.GetLocalToWorldTransform(prim)).T
         to_world[:3, :] *= meters
+        to_world = rotate @ to_world
         tri_points, tri_uv = _triangles(UsdGeom.Mesh(prim), to_world)
         parts.append((tri_points, tri_uv, _texture(prim)))
     if not parts:
@@ -187,6 +195,15 @@ def sample_floaters(size, surface_colors, rng):
         direction /= np.linalg.norm(direction, axis=1, keepdims=True)
         points.append(top + center + direction * radius * rng.random((count, 1)) ** (1 / 3))
     half = size / 2
+    for sign in (1.0, -1.0):
+        fuzz = np.column_stack(
+            (
+                rng.uniform(-half[0], half[0], SIDE_FUZZ_COUNT),
+                sign * (half[1] + rng.uniform(*SIDE_FUZZ_GAP_M, SIDE_FUZZ_COUNT)),
+                rng.uniform(size[2] * SIDE_FUZZ_FROM, size[2], SIDE_FUZZ_COUNT),
+            )
+        )
+        points.append(fuzz)
     lo = (-half[0] - STRAY_MARGIN_M, -half[1] - STRAY_MARGIN_M, 0.0)
     hi = (half[0] + STRAY_MARGIN_M, half[1] + STRAY_MARGIN_M, size[2] + STRAY_MARGIN_M)
     stray = []
