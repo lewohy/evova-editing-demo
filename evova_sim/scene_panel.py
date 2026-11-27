@@ -53,7 +53,16 @@ BUILD_STAGGER_STEP_S = 0.05
 STAGGER_SLACK_S = 0.05  # 계산이 늦어 다시 간격을 둘 때 프레임 단위 오차를 봐줌
 STAGGER_KEY = "_evova_build_stagger"
 OBJECT_VIEW_GROUP = 3  # Shift + Build로 물체 묶음을 만들 때 카메라는 물체를 이만큼씩 묶어 보여줌
-OBJECT_VIEW_MOVE_S = 0.8  # Shift + Build로 물체 묶음을 만들 때 카메라가 다음 물체들로 옮겨 가는 시간
+# Shift + Build로 물체 묶음을 만들 때 카메라 연출:
+# 다음 물체들로 OBJECT_VIEW_MOVE_S 동안 대상 둘레를 돌아 들어감.
+# 묶음 간격이 짧으면 이동 시간을 그 간격의 OBJECT_VIEW_MOVE_FRACTION 비율로 줄임.
+# 묶음을 보는 동안에는 다음 묶음 쪽으로 OBJECT_VIEW_DRIFT_DEG만큼 돌며 거리를 OBJECT_VIEW_PUSH 비율만큼 좁힘.
+# 그래서 카메라가 멈추지 않고 이어서 움직임.
+OBJECT_VIEW_MOVE_S = 1.4
+OBJECT_VIEW_MOVE_FRACTION = 0.6
+OBJECT_VIEW_DRIFT_DEG = 8.0
+OBJECT_VIEW_PUSH = 0.08
+OBJECT_VIEW_MIN_DRIFT_S = 0.2  # 묶음을 보는 시간이 이보다 짧으면 흐르는 시점을 넣지 않음
 # 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
@@ -170,6 +179,29 @@ def _create_scene_file(project_root, scene, path):
     scene.build(stage, project_root)
     stage.GetRootLayer().Save()
     carb.log_info(f"[evova] Created {scene.SCENE_FILE}")
+
+
+def _azimuth(view):
+    eye, target = view
+    return math.atan2(eye[1] - target[1], eye[0] - target[0])
+
+
+def _turn_sign(view, next_view, fallback):
+    """view에서 next_view 쪽으로 도는 방향 (+1 반시계, -1 시계). 거의 같은 방향이면 fallback을 그대로 씀."""
+    diff = (_azimuth(next_view) - _azimuth(view) + math.pi) % (2 * math.pi) - math.pi
+    if abs(diff) < math.radians(1.0):
+        return fallback
+    return 1.0 if diff > 0 else -1.0
+
+
+def _drift(view, degrees, push):
+    """view의 카메라를 바라보는 점 둘레로 degrees만큼 돌리고 거리를 push 비율만큼 좁힌 시점."""
+    eye, target = view
+    a = math.radians(degrees)
+    x, y, z = (e - t for e, t in zip(eye, target, strict=True))
+    scale = 1.0 - push
+    rel = ((x * math.cos(a) - y * math.sin(a)) * scale, (x * math.sin(a) + y * math.cos(a)) * scale, z * scale)
+    return tuple(t + r for t, r in zip(target, rel, strict=True)), tuple(target)
 
 
 class Panel:
@@ -538,7 +570,7 @@ class Panel:
         count = len(splats)
         duration = BUILD_DURATION_S if count == 1 else BUILD_EACH_S
         stagger = min(max(self.stagger_model.as_float, BUILD_STAGGER_MIN_S), BUILD_STAGGER_MAX_S)
-        # Shift + Build로 물체 묶음을 만들면 카메라가 OBJECT_VIEW_GROUP개씩 묶어 잘 보이는 곳으로 옮겨 감.
+        # Shift + Build로 물체 묶음을 만들면 카메라가 OBJECT_VIEW_GROUP개씩 묶어 보여주며 멈추지 않고 이어서 돎.
         # 다 만들면 Build 시나리오로 돌아감.
         # 도중에 사용자가 뷰포트를 움직이면 그 뒤로는 따라가지 않음.
         object_view = getattr(self.scene, "object_view", None)
@@ -550,10 +582,27 @@ class Panel:
             if follow["on"]:
                 self.director.play_spec(spec)
 
-        def show_group(first):
-            view = object_view(stage, splats, list(range(first, min(first + OBJECT_VIEW_GROUP, count))))
-            if view:
-                play_camera({"steps": [camera_scenarios.move("world", *view, OBJECT_VIEW_MOVE_S)]})
+        def tour():
+            groups = [list(range(i, min(i + OBJECT_VIEW_GROUP, count))) for i in range(0, count, OBJECT_VIEW_GROUP)]
+            views = [object_view(stage, splats, group) for group in groups]
+            starts = [group[0] * stagger for group in groups]
+            end = (count - 1) * stagger + duration + collider_animation.DEFAULT_HOLD_S
+            move_s = min(OBJECT_VIEW_MOVE_S, OBJECT_VIEW_GROUP * stagger * OBJECT_VIEW_MOVE_FRACTION)
+            keys, sign = [], 1.0
+            for g, view in enumerate(views):
+                if view is None:
+                    continue
+                later = [v for v in views[g + 1 :] if v is not None]
+                if later:
+                    sign = _turn_sign(view, later[0], sign)
+                arrive = starts[g] + move_s
+                leave = starts[g + 1] if g + 1 < len(groups) else end
+                keys.append({"time": arrive, "pose": camera_scenarios.pose("world", *view)})
+                if leave - arrive > OBJECT_VIEW_MIN_DRIFT_S:
+                    drifted = _drift(view, sign * OBJECT_VIEW_DRIFT_DEG, OBJECT_VIEW_PUSH)
+                    keys.append({"time": leave, "pose": camera_scenarios.pose("world", *drifted)})
+            if keys:
+                play_camera({"steps": [{"type": "tour", "keys": keys}]})
 
         progress = {"faces": 0, "started": 0, "done": 0, "first_start": None, "last_start": None}
 
@@ -572,10 +621,9 @@ class Panel:
             now = demo_clock.now()
             if progress["first_start"] is None:
                 progress["first_start"] = now
+                tour()
             progress["started"] += 1
             progress["last_start"] = now
-            if (progress["started"] - 1) % OBJECT_VIEW_GROUP == 0:
-                show_group(progress["started"] - 1)
             progress["faces"] += animation.final_mesh.faces
             self.state["busy"] = None
             faces = f"{progress['faces']} faces"

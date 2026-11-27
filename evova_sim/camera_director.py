@@ -274,6 +274,9 @@ class Director:
         elif kind == "keyframes":
             keys = [(k["time"], Pose.from_dict(k["pose"]), k.get("call")) for k in spec.get("keys", [])]
             step = _Keyframes(keys)
+        elif kind == "tour":
+            # 코드에서만 만드는 단계 (camera_scenarios.STEP_TYPES에는 없음): {"keys": [{"time", "pose"}, ...]}
+            step = _Tour([(k["time"], Pose.from_dict(k["pose"])) for k in spec.get("keys", [])])
         elif kind == "follow":
             until = self.condition(spec.get("until"))
             step = _Follow(Pose.from_dict(spec["pose"]), spec.get("smooth", 0.3), until)
@@ -391,6 +394,61 @@ class _Keyframes:
         target = _hermite(times, [r[1] for r in resolved], self.t)
         d._set_camera(eye, target)
         return self.t >= times[-1]
+
+
+def _orbit_coords(eye, target, azimuth_near=None):
+    """카메라를 바라보는 점 기준 (점 x, y, z, 방위각, 앙각, log 거리)로 나타냄.
+
+    azimuth_near가 있으면 방위각을 그 값에서 ±π 안으로 맞춰서, 보간이 먼 쪽으로 한 바퀴 돌지 않게 함.
+    """
+    rel = eye - target
+    distance = max(rel.GetLength(), 1e-6)
+    azimuth = math.atan2(rel[1], rel[0])
+    if azimuth_near is not None:
+        azimuth += 2 * math.pi * round((azimuth_near - azimuth) / (2 * math.pi))
+    elevation = math.asin(max(-1.0, min(1.0, rel[2] / distance)))
+    return Gf.Vec3d(target), Gf.Vec3d(azimuth, elevation, math.log(distance))
+
+
+def _from_orbit(target, angles):
+    azimuth, elevation, log_distance = angles
+    distance = math.exp(log_distance)
+    rel = Gf.Vec3d(
+        math.cos(azimuth) * math.cos(elevation), math.sin(azimuth) * math.cos(elevation), math.sin(elevation)
+    )
+    return target + rel * distance, target
+
+
+class _Tour:
+    """키프레임 시점들을 바라보는 점 둘레의 곡선으로 이어서 움직임 (코드에서 쓰는 연출, 편집 창에는 없음).
+
+    바라보는 점은 곡선으로, 카메라는 그 점 기준 방위각, 앙각, 거리를 곡선으로 보간함.
+    그래서 시점 사이를 직선으로 가로지르지 않고 대상 둘레를 돌아 들어가며, 가운데 키프레임에서 멈추지 않고 흘러감.
+    첫 키프레임이 0초보다 뒤면 지금 카메라 위치에서 출발함.
+    """
+
+    def __init__(self, keys):
+        self.keys = sorted(keys, key=lambda k: k[0])
+
+    def begin(self, d):
+        self.t = 0.0
+        keys = [(time, *d.resolve(pose)) for time, pose in self.keys]
+        if not keys or keys[0][0] > 0.0:
+            keys.insert(0, (0.0, *d.camera()))
+        self.times = [k[0] for k in keys]
+        self.targets, self.angles = [], []
+        azimuth = None
+        for _time, eye, target in keys:
+            point, angles = _orbit_coords(eye, target, azimuth)
+            azimuth = angles[0]
+            self.targets.append(point)
+            self.angles.append(angles)
+
+    def update(self, d, dt):
+        self.t += dt
+        target = _hermite(self.times, self.targets, self.t)
+        d._set_camera(*_from_orbit(target, _hermite(self.times, self.angles, self.t)))
+        return self.t >= self.times[-1]
 
 
 class _Follow:
