@@ -21,10 +21,12 @@ the same motion meets the object's surface. Before and After differ only in the 
   glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
   with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
   out of the space the hand and forearm sweep for their neighbors.
-  Build makes a pile's colliders one after another, each starting `scene_panel.BUILD_STAGGER_S` after the previous one
-  so several grow at once; each finished collider gets a band of light that sweeps up its wires once. Shift+Build moves
-  the camera to each group of three objects as they start, from a side that no other object blocks
-  (`robot_scene.object_view`), then plays the Build scenario. A plain Build click leaves the camera alone.
+  Build makes a pile's colliders one after another, each starting an interval after the previous one (panel slider,
+  0.5 to 1 s) so several grow at once; each finished collider gets a band of light that sweeps up its wires once.
+  Shift+Build flies the camera through groups of three objects as they start, each seen from a side that no other
+  object blocks (`robot_scene.object_view`): it curves around the objects instead of cutting straight across and keeps
+  drifting while a group builds (the director's `tour` step), then plays the Build scenario. A plain Build click leaves
+  the camera alone.
   Do not delete and rewrite `.usdc` files that the open stage has loaded: Isaac Sim can crash when it loads a new file at
   the same path. Open another stage first, then rewrite them and open the scene again.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
