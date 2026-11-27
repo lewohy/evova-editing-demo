@@ -422,11 +422,13 @@ def animate_splat_collider(
     on_ready=None,
     on_error=None,
     exclusive=True,
+    start_when=None,
 ):
     """충돌체를 계산한 뒤 생성 과정을 duration_s 동안 보여주고, hold_s 뒤에 최종 충돌체를 붙임. 바로 돌아옴.
 
     계산(alpha는 수 초)은 백그라운드 스레드에서 해서 그동안 화면이 멈추지 않게 함.
     계산이 끝나면 메인 스레드에서 on_ready(animation)를 부르고 애니메이션을 시작함.
+    start_when이 있으면 계산이 끝난 뒤에도 그것이 True를 돌려줄 때까지 매 프레임 기다렸다가 시작함.
     exclusive면 진행 중인 계산과 애니메이션을 모두 취소하고 시작함.
     여러 물체를 동시에 만들 때는 exclusive=False로 부르고, 취소는 cancel()로 함.
     """
@@ -476,9 +478,12 @@ def animate_splat_collider(
     def poll(_event):
         if thread.is_alive():
             return
-        holder["sub"].unsubscribe()
         if getattr(builtins, PENDING_KEY, None) is not token:
+            holder["sub"].unsubscribe()
             return  # 그 사이 취소되었거나 다른 Build가 시작됨
+        if "error" not in result and start_when and not start_when():
+            return
+        holder["sub"].unsubscribe()
         if "error" in result:
             if on_error:
                 on_error(result["error"])

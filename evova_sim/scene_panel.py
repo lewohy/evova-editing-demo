@@ -43,9 +43,11 @@ SCENES = {scene.NAME: scene for scene in (drive_scene, robot_scene)}
 DEFAULT_SCENE = drive_scene.NAME
 
 BUILD_DURATION_S = 6.0
-BUILD_MIN_EACH_S = 1.5  # 물체 묶음은 묶음마다 최소 이만큼 보여줌
-BUILD_BATCH = 3  # 물체 묶음은 이만큼씩 동시에 만듦 (한꺼번에 다 하면 실제 촬영 더미에서 무거울 수 있음)
-OBJECT_VIEW_MOVE_S = 0.8  # Shift + Build로 물체 묶음을 만들 때 카메라가 다음 묶음으로 옮겨 가는 시간
+BUILD_EACH_S = 3.0  # 물체 묶음에서 물체 하나의 충돌체가 자라는 시간
+# 물체 묶음은 물체마다 이만큼 간격을 두고 차례로 시작함 (한꺼번에 다 하면 실제 촬영 더미에서 무거울 수 있음)
+BUILD_STAGGER_S = 0.8
+OBJECT_VIEW_GROUP = 3  # Shift + Build로 물체 묶음을 만들 때 카메라는 물체를 이만큼씩 묶어 보여줌
+OBJECT_VIEW_MOVE_S = 0.8  # Shift + Build로 물체 묶음을 만들 때 카메라가 다음 물체들로 옮겨 가는 시간
 # 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
 METHODS = ("convex", "alpha", "voxel")
 # 충돌체 메시는 반투명 재질이라 안쪽의 3DGS가 비쳐 보임
@@ -517,86 +519,86 @@ class Panel:
         build = self.build_state
 
         def failed(error):
+            # 하나라도 실패하면 뒤 물체들이 차례를 얻지 못하므로 나머지도 모두 취소함
+            collider_animation.cancel()
             self.state["busy"] = None
             build["running"] = False
             self.status("collider", f"Collider: {method} failed ({error})")
 
-        # 물체 묶음이면 BUILD_BATCH개씩 묶어 동시에 만들고, 묶음이 다 붙으면 다음 묶음으로 넘어감.
-        # 전체 시간을 묶음 수로 나눠 씀.
+        # 물체 묶음이면 물체마다 BUILD_STAGGER_S 간격으로 차례로 시작함 (계산은 모두 미리 백그라운드에서 함).
+        # 앞 물체가 시작한 뒤 그 간격이 지나야 다음 물체가 시작하므로 계산이 늦은 물체가 있어도 순서와 간격이 지켜짐.
         splats = splat_target.splat_paths(stage, shown)
-        batches = [list(range(i, min(i + BUILD_BATCH, len(splats)))) for i in range(0, len(splats), BUILD_BATCH)]
-        duration = max(BUILD_DURATION_S / len(batches), BUILD_MIN_EACH_S)
-        # Shift + Build로 물체 묶음을 만들면 카메라가 묶음마다 잘 보이는 곳으로 옮겨 감.
+        count = len(splats)
+        duration = BUILD_DURATION_S if count == 1 else BUILD_EACH_S
+        # Shift + Build로 물체 묶음을 만들면 카메라가 OBJECT_VIEW_GROUP개씩 묶어 잘 보이는 곳으로 옮겨 감.
         # 다 만들면 Build 시나리오로 돌아감.
         # 도중에 사용자가 뷰포트를 움직이면 그 뒤로는 따라가지 않음.
         object_view = getattr(self.scene, "object_view", None)
-        follow = {"on": self.with_camera and len(splats) > 1 and object_view is not None}
+        follow = {"on": self.with_camera and count > 1 and object_view is not None}
 
-        def show_batch(index):
+        def show_group(first):
             if follow["on"] and self.director.manual:
                 follow["on"] = False
             if not follow["on"]:
                 return
-            if index == len(batches):
+            if first == count:
                 self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)["build"])
                 return
-            view = object_view(stage, splats, batches[index])
+            view = object_view(stage, splats, list(range(first, min(first + OBJECT_VIEW_GROUP, count))))
             if view:
                 self.director.play_spec({"steps": [camera_scenarios.move("world", *view, OBJECT_VIEW_MOVE_S)]})
 
-        def build_next(index):
-            if not build["running"]:
-                return  # 취소됨
-            show_batch(index)
-            if index == len(batches):
+        progress = {"faces": 0, "started": 0, "done": 0, "last_start": None}
+
+        def label(n):
+            return "" if count == 1 else f" {n}/{count}"
+
+        def can_start(index):
+            if not build["running"] or index != progress["started"]:
+                return False
+            last = progress["last_start"]
+            return last is None or demo_clock.now() >= last + BUILD_STAGGER_S
+
+        def ready(animation):
+            index = progress["started"]
+            progress["started"] += 1
+            progress["last_start"] = demo_clock.now()
+            progress["faces"] += animation.final_mesh.faces
+            self.state["busy"] = None
+            if index % OBJECT_VIEW_GROUP == 0:
+                show_group(index)
+            faces = f"{progress['faces']} faces"
+            self.status("collider", f"Collider{label(progress['started'])}: building {method} ({faces})...")
+
+        def done(_path, collider_file):
+            progress["done"] += 1
+            self.status("collider", f"Collider{label(progress['done'])}: {method} ({os.path.basename(collider_file)})")
+            if progress["done"] == count and build["running"]:
                 build["running"] = False
-                return
-            batch = batches[index]
-            if len(splats) == 1:
-                count = ""
-            elif len(batch) == 1:
-                count = f" {batch[0] + 1}/{len(splats)}"
-            else:
-                count = f" {batch[0] + 1}-{batch[-1] + 1}/{len(splats)}"
-            progress = {"faces": 0, "ready": 0, "done": 0}
-
-            def ready(animation):
-                progress["faces"] += animation.final_mesh.faces
-                progress["ready"] += 1
-                if progress["ready"] == len(batch):
-                    self.state["busy"] = None
-                faces = f"{progress['faces']} faces"
-                self.status("collider", f"Collider{count}: building {method} ({faces})...")
-
-            def done(_path, collider_file):
-                progress["done"] += 1
-                self.status("collider", f"Collider{count}: {method} ({os.path.basename(collider_file)})")
-                if progress["done"] == len(batch):
-                    build_next(index + 1)
-
-            # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
-            self.state["busy"] = f"Computing {method} collider{count}..."
-            self.status("collider", f"Collider{count}: computing {method}...")
-            for i in batch:
-                collider_animation.animate_splat_collider(
-                    stage,
-                    splats[i],
-                    method=method,
-                    duration_s=duration,
-                    voxel_size_m=self.site.collider_voxel_m,
-                    alpha_m=self.site.collider_alpha_m,
-                    downsample_m=self.site.collider_downsample_m,
-                    collider_name=splat_target.COLLIDER_NAME,
-                    visible=SHOW_COLLIDER_MESH,
-                    on_done=done,
-                    on_ready=ready,
-                    on_error=failed,
-                    exclusive=False,
-                )
+                show_group(count)
 
         collider_animation.cancel()
         build["running"] = True
-        build_next(0)
+        # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
+        self.state["busy"] = f"Computing {method} collider{'s' if count > 1 else ''}..."
+        self.status("collider", f"Collider: computing {method}...")
+        for i in range(count):
+            collider_animation.animate_splat_collider(
+                stage,
+                splats[i],
+                method=method,
+                duration_s=duration,
+                voxel_size_m=self.site.collider_voxel_m,
+                alpha_m=self.site.collider_alpha_m,
+                downsample_m=self.site.collider_downsample_m,
+                collider_name=splat_target.COLLIDER_NAME,
+                visible=SHOW_COLLIDER_MESH,
+                on_done=done,
+                on_ready=ready,
+                on_error=failed,
+                exclusive=False,
+                start_when=lambda i=i: can_start(i),
+            )
         return lambda: build["running"]
 
     def _collider_prims(self):
