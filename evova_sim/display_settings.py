@@ -1,4 +1,4 @@
-"""충돌체 표시(면, 와이어프레임)의 색과 굵기 설정.
+"""충돌체 표시(면, 와이어프레임, 생성 과정의 점)의 색과 굵기 설정.
 
 설정은 장면마다 scenes/<장면>_display_settings.json에 저장해서 녹화할 때마다 같은 모양이 나오게 함.
 장면마다 물체 크기가 달라서 (차와 작은 상자) 와이어 굵기 같은 값을 따로 둠.
@@ -25,6 +25,17 @@ MDL_MATERIAL = "OmniPBR"
 FILL_EMISSIVE_INTENSITY = 300.0
 # 3D 와이어는 발광만으로 색을 내므로, 고른 색 밝기가 그대로 나오도록 세게 둠 (8000이면 도로에 빛이 번짐)
 WIRE_EMISSIVE_INTENSITY = 4000.0
+# 충돌체를 만드는 과정에 보이는 점.
+# 와이어 꼭짓점처럼 와이어와 같은 색으로 그리고, 지금 처리 중인(활성) 점만 다른 색으로 빛나게 함.
+# 점 크기는 와이어 굵기(3D는 mm, 기즈모는 px)의 배수이고, 빛 번짐은 활성 점을 감싸는 더 크고 반투명한 점으로 냄.
+POINT_ACTIVE_MATERIAL_PATH = "/World/Looks/EvovaColliderPointActive"
+POINT_GLOW_MATERIAL_PATH = "/World/Looks/EvovaColliderPointGlow"
+POINT_WIDTH_SCALE = 2.0
+POINT_ACTIVE_SCALE = 1.5
+POINT_GLOW_SCALE = 4.0
+POINT_ACTIVE_EMISSIVE_INTENSITY = 6000.0
+POINT_GLOW_EMISSIVE_INTENSITY = 3000.0
+POINT_GLOW_OPACITY = 0.3
 NO_SHADOW_PRIMVAR = "doNotCastShadows"
 
 
@@ -39,6 +50,7 @@ class DisplaySettings:
     wire_style: str = "gizmo"
     wire_width_px: float = 2.0
     wire_width_mm: float = 15.0
+    point_active_color: tuple = (0.3, 0.95, 1.0)
 
 
 def current():
@@ -133,6 +145,38 @@ def ensure_wire_material(stage, settings):
     return material
 
 
+def _ensure_emissive_points(stage, path, color, intensity, opacity):
+    """발광만으로 색을 내는 점 재질 (와이어 재질과 같은 방식, opacity가 1보다 작으면 반투명)."""
+    material, shader = _omnipbr(stage, path)
+    black = Gf.Vec3f(0.0, 0.0, 0.0)
+    _set_inputs(
+        shader,
+        {
+            "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, black),
+            "albedo_brightness": (Sdf.ValueTypeNames.Float, 0.0),
+            "specular_level": (Sdf.ValueTypeNames.Float, 0.0),
+            "enable_opacity": (Sdf.ValueTypeNames.Bool, opacity < 1.0),
+            "opacity_constant": (Sdf.ValueTypeNames.Float, float(opacity)),
+            "enable_emission": (Sdf.ValueTypeNames.Bool, True),
+            "emissive_color": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*color)),
+            "emissive_intensity": (Sdf.ValueTypeNames.Float, intensity),
+        },
+    )
+    return material
+
+
+def ensure_point_active_material(stage, settings):
+    return _ensure_emissive_points(
+        stage, POINT_ACTIVE_MATERIAL_PATH, settings.point_active_color, POINT_ACTIVE_EMISSIVE_INTENSITY, 1.0
+    )
+
+
+def ensure_point_glow_material(stage, settings):
+    return _ensure_emissive_points(
+        stage, POINT_GLOW_MATERIAL_PATH, settings.point_active_color, POINT_GLOW_EMISSIVE_INTENSITY, POINT_GLOW_OPACITY
+    )
+
+
 def material(stage, path, ensure_fn):
     """재질이 있으면 그대로 쓰고, 없을 때만 만듦.
 
@@ -209,6 +253,8 @@ def apply(stage, settings):
     """재질과 장면의 모든 충돌체 와이어프레임에 설정을 반영함."""
     ensure_fill_material(stage, settings)
     ensure_wire_material(stage, settings)
+    ensure_point_active_material(stage, settings)
+    ensure_point_glow_material(stage, settings)
     root = stage.GetPrimAtPath(SEARCH_ROOT)
     if root:
         for prim in Usd.PrimRange(root):

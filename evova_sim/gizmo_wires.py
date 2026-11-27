@@ -21,7 +21,7 @@ EXTENSION = "isaacsim.util.debug_draw"
 CHECK_EVERY_FRAMES = 5
 
 
-def _debug_draw():
+def debug_draw():
     mgr = omni.kit.app.get_app().get_extension_manager()
     if not mgr.is_extension_enabled(EXTENSION):
         mgr.set_extension_enabled_immediate(EXTENSION, True)
@@ -38,7 +38,7 @@ def mark_dirty():
 
 class GizmoWires:
     def __init__(self):
-        self.draw = _debug_draw()
+        self.draw = debug_draw()
         self.dirty = True
         self.signature = None
         self.frame = 0

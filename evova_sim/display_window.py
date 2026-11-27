@@ -1,4 +1,4 @@
-"""충돌체 표시 설정 창 (면 색과 불투명도, 와이어프레임 보임 여부와 색과 굵기).
+"""충돌체 표시 설정 창 (면 색과 불투명도, 와이어프레임 보임 여부와 색과 굵기, 생성 과정의 활성 점 색).
 
 값을 바꾸면 장면에 바로 반영하고 그 장면의 scenes/<장면>_display_settings.json에 저장함.
 """
@@ -56,7 +56,7 @@ def show_window(project_root, scene, title):
         display_settings.apply(omni.usd.get_context().get_stage(), new)
         display_settings.save(project_root, scene, new)
 
-    window = ui.Window(f"EVOVA Display ({title})", width=380, height=300)
+    window = ui.Window(f"EVOVA Display ({title})", width=380, height=360)
     with window.frame:
         with ui.VStack(spacing=6, height=0):
             ui.Label("Collider surface")
@@ -83,6 +83,9 @@ def show_window(project_root, scene, title):
                 "  Width (mm, 3D)", settings.wire_width_mm, *WIRE_WIDTH_RANGE_MM, lambda v: update(wire_width_mm=v)
             )
             ui.Label("  Gizmo lines may not appear in Movie Capture; use 3D for that.", word_wrap=True)
+            ui.Separator()
+            ui.Label("Build animation points (sized from the wire width)")
+            _color_row("  Active color", settings.point_active_color, lambda c: update(point_active_color=c))
 
     setattr(builtins, WINDOW_KEY, window)
     return window
