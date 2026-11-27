@@ -6,6 +6,7 @@
 - alpha, voxel: 완성된 표면을 중심에서 가까운 면부터 차례로 드러냄.
 자라는 메시의 꼭짓점은 와이어 색의 작은 점으로 보임.
 정점에 새 선이 이어지면 그 선이 정점 쪽에서 가장 밝고 바깥으로 옅어지는 네온 빛을 내다가 정점 쪽으로 줄며 사라짐.
+충돌체가 완성되어 붙으면 빛의 띠가 와이어를 아래에서 위로 한 번 훑고 지나감 (앞쪽이 가장 밝고 뒤로 갈수록 와이어 색).
 점과 빛나는 선은 와이어 표시 방식을 따름 (3D는 장면의 점과 선 prim, 기즈모는 화면 픽셀 점과 선).
 
 미리보기는 세션 레이어에 그려서 장면 파일에 저장되지 않고, 끝나면 지움.
@@ -33,6 +34,10 @@ PREVIEW_MESH_COLOR = (1.0, 0.2, 0.8)
 GLOW_S = 0.8
 GLOW_FRACTION = 0.4
 CONVEX_INITIAL_POINTS = 64
+# 완성된 충돌체를 훑는 빛의 띠: SCAN_S 동안 아래에서 위로 지나감. 띠 길이는 충돌체 높이의 SCAN_TAIL 비율.
+SCAN_S = 1.0
+SCAN_TAIL = 0.4
+SCAN_WIDTH_SCALE = 3.0  # 와이어와 같은 굵기면 완성된 메시의 선에 묻혀 안 보이므로 훑는 빛은 굵게 그림
 RUNNING_KEY = "_evova_collider_animations"
 PENDING_KEY = "_evova_collider_pending"
 # convex 미리보기는 매 프레임 껍질을 다시 계산하므로 점 수를 이만큼으로 줄여서 씀 (최종 충돌체는 전체 점으로 계산)
@@ -83,6 +88,8 @@ class _Animation:
         self.start = None
         self.sub = None
         self.done = False
+        self.glow_scale = 1.0  # 빛나는 선 굵기 배수 (훑는 동안 SCAN_WIDTH_SCALE)
+        self.scan = None  # 충돌체를 붙인 뒤 훑는 빛: (시작 시각, 선 시작점, 끝점, 선 가운데 월드 높이, 바닥, 띠 길이)
 
         prim = stage.GetPrimAtPath(splat_path)
         parent = prim.GetPath().GetParentPath()
@@ -173,16 +180,21 @@ class _Animation:
         if self.gizmo:
             UsdGeom.Imageable(geom).MakeInvisible()
 
-    def _remove_preview(self):
+    def _remove_preview(self, keep_glow=False):
+        """미리보기 prim을 지움. keep_glow면 빛나는 선은 남김 (완성 뒤 훑는 빛에 씀)."""
+        paths = [self.mesh_path, self.wire_path, self.points_path]
+        if not keep_glow:
+            paths += self.glow_paths
         with self._session():
-            for path in (self.mesh_path, self.wire_path, self.points_path, *self.glow_paths):
+            for path in paths:
                 if self.stage.GetPrimAtPath(path):
                     self.stage.RemovePrim(path)
         if self.gizmo:
             from . import gizmo_wires
 
             gizmo_wires.set_points(self.splat_path, None)
-            gizmo_wires.set_overlay(self.splat_path, None)
+            if not keep_glow:
+                gizmo_wires.set_overlay(self.splat_path, None)
 
     def _progress_mesh(self, t):
         """지금 보일 메시와 그 정점들의 전체 번호 (convex는 splat 점 번호, 나머지는 최종 메시 정점 번호)."""
@@ -285,7 +297,7 @@ class _Animation:
             if not len(a):
                 continue
             color = (*display_settings.glow_level_color(settings, level), 1.0)
-            width = float(settings.wire_width_px * display_settings.GLOW_LEVELS[level][2])
+            width = float(settings.wire_width_px * display_settings.GLOW_LEVELS[level][2] * self.glow_scale)
             lines[0].extend(tuple(p) for p in (np.c_[a, np.ones(len(a))] @ self.to_world)[:, :3].tolist())
             lines[1].extend(tuple(p) for p in (np.c_[b, np.ones(len(b))] @ self.to_world)[:, :3].tolist())
             lines[2].extend([color] * len(a))
@@ -303,8 +315,43 @@ class _Animation:
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova collider animation")
         _running().append(self)
 
+    def _begin_scan(self):
+        """완성된 충돌체를 훑을 빛의 띠를 준비함. 높이는 월드 위쪽 기준으로 잼."""
+        mesh = self.final_mesh
+        edges = display_settings.mesh_edges(mesh.face_counts, mesh.face_indices)
+        if len(edges) == 0:
+            return
+        a, b = mesh.vertices[edges[:, 0]], mesh.vertices[edges[:, 1]]
+        middle = (np.c_[(a + b) / 2, np.ones(len(a))] @ self.to_world)[:, 2]
+        bottom, top = float(middle.min()), float(middle.max())
+        tail = max(top - bottom, 1e-6) * SCAN_TAIL
+        self.scan = (demo_clock.now(), a, b, middle, bottom, top - bottom + tail, tail)
+        self.glow_scale = SCAN_WIDTH_SCALE
+        if not self.gizmo:
+            wire_width = self.settings.wire_width_mm / 1000.0 / self.splat_points.world_scale
+            with self._session():
+                for level, path in enumerate(self.glow_paths):
+                    width = wire_width * display_settings.GLOW_LEVELS[level][2] * SCAN_WIDTH_SCALE
+                    UsdGeom.BasisCurves(self.stage.GetPrimAtPath(path)).GetWidthsAttr().Set([float(width)])
+
+    def _update_scan(self):
+        """빛의 띠를 그림. 다 지나갔으면 True."""
+        started, a, b, middle, bottom, travel, tail = self.scan
+        t = (demo_clock.now() - started) / SCAN_S
+        if t >= 1.0:
+            return True
+        behind = bottom + travel * t - middle  # 띠 앞쪽에서 아래로 떨어진 거리
+        levels = len(display_settings.GLOW_LEVELS)
+        level = np.where((behind >= 0) & (behind < tail), (behind / tail * levels).astype(int), -1)
+        self._draw_levels([(a[level == k], b[level == k]) for k in range(levels)])
+        return False
+
     def _on_update(self, _event):
         if self.done:
+            return
+        if self.scan is not None:
+            if self._update_scan():
+                self.finish(attach=False)
             return
         elapsed = demo_clock.now() - self.start
         duration = self.options["duration_s"]
@@ -323,23 +370,12 @@ class _Animation:
             self.finish(attach=True)
 
     def finish(self, attach):
+        """attach면 최종 충돌체를 붙이고 빛의 띠를 훑은 뒤 끝냄. 아니면 바로 끝냄 (취소 또는 훑기 끝)."""
         if self.done:
             return
-        self.done = True
-        if self.sub:
-            self.sub.unsubscribe()
-            self.sub = None
-        self._remove_preview()
-        if self in _running():
-            _running().remove(self)
-        if not attach:
-            # 취소되면 비활성화해 둔 이전 충돌체를 되살림
-            old = self.stage.GetPrimAtPath(
-                Sdf.Path(self.splat_path).GetParentPath().AppendChild(self.options["collider_name"])
-            )
-            if old:
-                old.SetActive(True)
         if attach:
+            self._remove_preview(keep_glow=True)
+            self._draw_levels([(np.zeros((0, 3)), np.zeros((0, 3)))] * len(display_settings.GLOW_LEVELS))
             collider_path, collider_file = splat_collider.attach_collider(
                 self.stage,
                 self.splat_path,
@@ -348,9 +384,26 @@ class _Animation:
                 self.options["visible"],
             )
             print(f"Collider attached ({self.method}, faces {self.final_mesh.faces}): {collider_path}")
+            self._begin_scan()
             on_done = self.options.get("on_done")
             if on_done:
                 on_done(collider_path, collider_file)
+            if self.scan is not None:
+                return  # 빛의 띠가 다 지나가면 _on_update가 다시 부름
+        elif self.scan is None:
+            # 붙이기 전에 취소되면 비활성화해 둔 이전 충돌체를 되살림
+            old = self.stage.GetPrimAtPath(
+                Sdf.Path(self.splat_path).GetParentPath().AppendChild(self.options["collider_name"])
+            )
+            if old:
+                old.SetActive(True)
+        self.done = True
+        if self.sub:
+            self.sub.unsubscribe()
+            self.sub = None
+        self._remove_preview()
+        if self in _running():
+            _running().remove(self)
 
 
 def animate_splat_collider(
