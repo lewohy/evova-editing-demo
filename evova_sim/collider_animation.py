@@ -38,6 +38,9 @@ CONVEX_INITIAL_POINTS = 64
 SCAN_S = 1.0
 SCAN_TAIL = 0.4
 SCAN_WIDTH_SCALE = 3.0  # 와이어와 같은 굵기면 완성된 메시의 선에 묻혀 안 보이므로 훑는 빛은 굵게 그림
+# 프레임 하나가 이보다 오래 걸려도 애니메이션 시간은 이만큼만 흐름.
+# 큰 3DGS가 있으면 prim을 만들거나 붙이는 프레임이 0.5초쯤 멈추는데, 그 뒤 애니메이션이 건너뛰지 않고 이어지게 함.
+MAX_FRAME_S = 0.1
 RUNNING_KEY = "_evova_collider_animations"
 PENDING_KEY = "_evova_collider_pending"
 # convex 미리보기는 매 프레임 껍질을 다시 계산하므로 점 수를 이만큼으로 줄여서 씀 (최종 충돌체는 전체 점으로 계산)
@@ -85,7 +88,8 @@ class _Animation:
         self.options = options
         self.settings = display_settings.current()
         self.gizmo = self.settings.wire_style == "gizmo"
-        self.start = None
+        self.clock = 0.0  # 애니메이션 시간 (_tick 참고)
+        self.last_tick = None
         self.sub = None
         self.done = False
         self.glow_scale = 1.0  # 빛나는 선 굵기 배수 (훑는 동안 SCAN_WIDTH_SCALE)
@@ -310,10 +314,16 @@ class _Animation:
             if other.splat_path == self.splat_path:
                 other.finish(attach=False)
         self._create_preview()
-        self.start = demo_clock.now()
+        self.last_tick = demo_clock.now()
         stream = omni.kit.app.get_app().get_update_event_stream()
         self.sub = stream.create_subscription_to_pop(self._on_update, name="evova collider animation")
         _running().append(self)
+
+    def _tick(self):
+        """애니메이션 시간을 이번 프레임만큼 흘림 (demo_clock 기준, 한 프레임에 MAX_FRAME_S까지)."""
+        now = demo_clock.now()
+        self.clock += min(max(now - self.last_tick, 0.0), MAX_FRAME_S)
+        self.last_tick = now
 
     def _begin_scan(self):
         """완성된 충돌체를 훑을 빛의 띠를 준비함. 높이는 월드 위쪽 기준으로 잼."""
@@ -325,7 +335,7 @@ class _Animation:
         middle = (np.c_[(a + b) / 2, np.ones(len(a))] @ self.to_world)[:, 2]
         bottom, top = float(middle.min()), float(middle.max())
         tail = max(top - bottom, 1e-6) * SCAN_TAIL
-        self.scan = (demo_clock.now(), a, b, middle, bottom, top - bottom + tail, tail)
+        self.scan = (self.clock, a, b, middle, bottom, top - bottom + tail, tail)
         self.glow_scale = SCAN_WIDTH_SCALE
         if not self.gizmo:
             wire_width = self.settings.wire_width_mm / 1000.0 / self.splat_points.world_scale
@@ -337,7 +347,7 @@ class _Animation:
     def _update_scan(self):
         """빛의 띠를 그림. 다 지나갔으면 True."""
         started, a, b, middle, bottom, travel, tail = self.scan
-        t = (demo_clock.now() - started) / SCAN_S
+        t = (self.clock - started) / SCAN_S
         if t >= 1.0:
             return True
         behind = bottom + travel * t - middle  # 띠 앞쪽에서 아래로 떨어진 거리
@@ -349,11 +359,12 @@ class _Animation:
     def _on_update(self, _event):
         if self.done:
             return
+        self._tick()
         if self.scan is not None:
             if self._update_scan():
                 self.finish(attach=False)
             return
-        elapsed = demo_clock.now() - self.start
+        elapsed = self.clock
         duration = self.options["duration_s"]
         t = min(1.0, elapsed / duration)
         mesh, ids = self._progress_mesh(t)
