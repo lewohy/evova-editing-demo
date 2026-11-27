@@ -19,7 +19,8 @@ $ExtensionId = "evova.demo"
 $Launcher = "isaac-sim.bat"
 
 function Test-IsaacFolder([string]$Path) {
-    return $Path -and (Test-Path (Join-Path $Path $Launcher))
+    # Join-Path fails when the drive no longer exists (for example after moving the install), so combine with .NET.
+    return $Path -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($Path, $Launcher)))
 }
 
 function Select-IsaacFolder {
