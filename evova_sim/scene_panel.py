@@ -44,8 +44,14 @@ DEFAULT_SCENE = drive_scene.NAME
 
 BUILD_DURATION_S = 6.0
 BUILD_EACH_S = 3.0  # 물체 묶음에서 물체 하나의 충돌체가 자라는 시간
-# 물체 묶음은 물체마다 이만큼 간격을 두고 차례로 시작함 (한꺼번에 다 하면 실제 촬영 더미에서 무거울 수 있음)
-BUILD_STAGGER_S = 0.8
+# 물체 묶음은 물체마다 간격을 두고 차례로 시작함 (한꺼번에 다 하면 실제 촬영 더미에서 무거울 수 있음).
+# 간격은 제어판 슬라이더로 이 범위에서 고름.
+BUILD_STAGGER_S = 0.8  # 슬라이더 처음 값
+BUILD_STAGGER_MIN_S = 0.5
+BUILD_STAGGER_MAX_S = 1.0
+BUILD_STAGGER_STEP_S = 0.05
+STAGGER_SLACK_S = 0.05  # 계산이 늦어 다시 간격을 둘 때 프레임 단위 오차를 봐줌
+STAGGER_KEY = "_evova_build_stagger"
 OBJECT_VIEW_GROUP = 3  # Shift + Build로 물체 묶음을 만들 때 카메라는 물체를 이만큼씩 묶어 보여줌
 OBJECT_VIEW_MOVE_S = 0.8  # Shift + Build로 물체 묶음을 만들 때 카메라가 다음 물체들로 옮겨 가는 시간
 # 첫 번째가 기본 선택임. 장면 모듈에 COLLIDER_METHOD가 있으면 그것을 기본으로 고름.
@@ -525,30 +531,31 @@ class Panel:
             build["running"] = False
             self.status("collider", f"Collider: {method} failed ({error})")
 
-        # 물체 묶음이면 물체마다 BUILD_STAGGER_S 간격으로 차례로 시작함 (계산은 모두 미리 백그라운드에서 함).
-        # 앞 물체가 시작한 뒤 그 간격이 지나야 다음 물체가 시작하므로 계산이 늦은 물체가 있어도 순서와 간격이 지켜짐.
+        # 물체 묶음이면 물체마다 슬라이더의 간격으로 차례로 시작함 (계산은 모두 미리 백그라운드에서 함).
+        # 첫 물체가 시작한 때를 기준으로 시작 시각을 정해서 프레임마다 생기는 오차가 쌓이지 않음.
+        # 계산이 늦은 물체가 있으면 그 물체가 시작한 뒤로 간격을 다시 둠.
         splats = splat_target.splat_paths(stage, shown)
         count = len(splats)
         duration = BUILD_DURATION_S if count == 1 else BUILD_EACH_S
+        stagger = min(max(self.stagger_model.as_float, BUILD_STAGGER_MIN_S), BUILD_STAGGER_MAX_S)
         # Shift + Build로 물체 묶음을 만들면 카메라가 OBJECT_VIEW_GROUP개씩 묶어 잘 보이는 곳으로 옮겨 감.
         # 다 만들면 Build 시나리오로 돌아감.
         # 도중에 사용자가 뷰포트를 움직이면 그 뒤로는 따라가지 않음.
         object_view = getattr(self.scene, "object_view", None)
         follow = {"on": self.with_camera and count > 1 and object_view is not None}
 
-        def show_group(first):
+        def play_camera(spec):
             if follow["on"] and self.director.manual:
                 follow["on"] = False
-            if not follow["on"]:
-                return
-            if first == count:
-                self.director.play_spec(camera_scenarios.load(self.project_root, self.scene.CAMERA)["build"])
-                return
+            if follow["on"]:
+                self.director.play_spec(spec)
+
+        def show_group(first):
             view = object_view(stage, splats, list(range(first, min(first + OBJECT_VIEW_GROUP, count))))
             if view:
-                self.director.play_spec({"steps": [camera_scenarios.move("world", *view, OBJECT_VIEW_MOVE_S)]})
+                play_camera({"steps": [camera_scenarios.move("world", *view, OBJECT_VIEW_MOVE_S)]})
 
-        progress = {"faces": 0, "started": 0, "done": 0, "last_start": None}
+        progress = {"faces": 0, "started": 0, "done": 0, "first_start": None, "last_start": None}
 
         def label(n):
             return "" if count == 1 else f" {n}/{count}"
@@ -556,17 +563,21 @@ class Panel:
         def can_start(index):
             if not build["running"] or index != progress["started"]:
                 return False
-            last = progress["last_start"]
-            return last is None or demo_clock.now() >= last + BUILD_STAGGER_S
+            if progress["first_start"] is None:
+                return True
+            due = max(progress["first_start"] + index * stagger, progress["last_start"] + stagger - STAGGER_SLACK_S)
+            return demo_clock.now() >= due
 
         def ready(animation):
-            index = progress["started"]
+            now = demo_clock.now()
+            if progress["first_start"] is None:
+                progress["first_start"] = now
             progress["started"] += 1
-            progress["last_start"] = demo_clock.now()
+            progress["last_start"] = now
+            if (progress["started"] - 1) % OBJECT_VIEW_GROUP == 0:
+                show_group(progress["started"] - 1)
             progress["faces"] += animation.final_mesh.faces
             self.state["busy"] = None
-            if index % OBJECT_VIEW_GROUP == 0:
-                show_group(index)
             faces = f"{progress['faces']} faces"
             self.status("collider", f"Collider{label(progress['started'])}: building {method} ({faces})...")
 
@@ -575,7 +586,7 @@ class Panel:
             self.status("collider", f"Collider{label(progress['done'])}: {method} ({os.path.basename(collider_file)})")
             if progress["done"] == count and build["running"]:
                 build["running"] = False
-                show_group(count)
+                play_camera(camera_scenarios.load(self.project_root, self.scene.CAMERA)["build"])
 
         collider_animation.cancel()
         build["running"] = True
@@ -665,6 +676,21 @@ class Panel:
                 ui.Spacer(width=70)
                 self.camera_button("Build", "build", self.on_build)
                 self.camera_button("Show / Hide", "toggle", self.on_toggle_collider)
+            # 물체 묶음에서 다음 물체가 시작하기까지의 간격. Reload해도 유지되도록 builtins에 둠.
+            self.stagger_model = ui.SimpleFloatModel(getattr(builtins, STAGGER_KEY, BUILD_STAGGER_S))
+            self.stagger_model.add_value_changed_fn(lambda m: setattr(builtins, STAGGER_KEY, m.as_float))
+            with ui.HStack(height=26, spacing=6):
+                ui.Spacer(width=70)
+                ui.Label("Interval", width=50, tooltip="Seconds between the starts of each object's collider in a pile")
+                self.lock(
+                    ui.FloatSlider(
+                        self.stagger_model,
+                        min=BUILD_STAGGER_MIN_S,
+                        max=BUILD_STAGGER_MAX_S,
+                        step=BUILD_STAGGER_STEP_S,
+                        format="%.2f s",
+                    )
+                )
             ui.Separator()
             self.controls = self.scene.Controls(self)
             ui.Separator()
