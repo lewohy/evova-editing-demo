@@ -135,6 +135,10 @@ class Arm:
         self.base_inv = np.linalg.inv(self.base)
         self.command = HOME.copy()
 
+    def valid(self):
+        """관절 prim이 아직 장면에 있는지 (장면을 다시 열면 예전 prim은 무효가 됨)."""
+        return all(joint.IsValid() for joint in self.joints)
+
     def to_base(self, world_point):
         return (self.base_inv @ np.append(np.asarray(world_point, dtype=np.float64), 1.0))[:3]
 

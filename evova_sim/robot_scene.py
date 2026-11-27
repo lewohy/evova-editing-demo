@@ -442,7 +442,8 @@ class Controls:
             timeline.play()
 
     def _ready(self):
-        if self.arm is None:
+        # 장면을 다시 열면 예전 장면의 prim을 쥐고 있으므로 다시 찾음
+        if self.arm is None or not self.arm.valid():
             self._attach_arm()
         return self.arm is not None
 
@@ -718,7 +719,7 @@ class Controls:
         self.panel.status("splat", f"3DGS: wrote {written} sample pile(s) (select {sample_splat.NAME} and Load)")
 
     def on_home(self):
-        if self.arm is None:
+        if not self._ready():
             return None
         if not omni.timeline.get_timeline_interface().is_playing():
             self.motions = []
@@ -739,9 +740,9 @@ class Controls:
         timeline.commit()
         reset_objects(self.panel.stage())
         self.set_fingers(FINGER_OPEN_M)
-        if self.arm is not None:
+        if self._ready():
             self.arm.set_pose(robot_arm.HOME)
-        self.say("ready")
+            self.say("ready")
 
     def on_stop(self):
         self.panel.cancel_task()
