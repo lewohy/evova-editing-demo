@@ -26,6 +26,8 @@ MODULES = (
     "robot_arm",
     "sample_splat",
     "robot_scene",
+    "gss_client",
+    "gss_window",
     "scene_panel",
 )
 PACKAGE = "evova_sim"

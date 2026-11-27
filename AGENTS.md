@@ -41,6 +41,10 @@ the same motion meets the object's surface. Before and After differ only in the 
   (camera alignment and training) and returns `.ply`, `.usd`, `.usdz` and COLMAP results. Its Docker image, compose file and
   server code live in that repo; this repo only talks to it over HTTP. Run `git submodule update --init` after cloning.
   Commit changes inside the submodule to its own repo, then commit the new submodule pointer here.
+  In Isaac Sim, the panel's `GSS...` button opens the `EVOVA GSS` window (`evova_sim/gss_window.py`, client in
+  `evova_sim/gss_client.py`): it uploads photos or videos in chunks, follows the job, and downloads the `.ply` into the
+  open scene's `data/<scene>/raw/`. The server URL, token and unfinished job ids live in the git-ignored `gss.local.json`;
+  never commit the token.
 - `.claude/skills/`: Isaac Sim 6.2 skills vendored from the Isaac Sim install. Load one only when the task matches its `description`.
 - `.isaac-ref/`: local reference copy of the Isaac Sim install's `skills/`, `AGENTS.md` and `.vscode/`. Git-ignored; do not edit.
 

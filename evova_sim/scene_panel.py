@@ -32,6 +32,7 @@ from . import (
     display_window,
     drive_scene,
     gizmo_wires,
+    gss_window,
     robot_scene,
     splat_target,
     vehicle_drive,
@@ -73,7 +74,7 @@ def close():
     if panel:
         panel.shutdown()
         delattr(builtins, PANEL_KEY)
-    for key in (*LEGACY_KEYS, display_window.WINDOW_KEY, camera_editor.WINDOW_KEY):
+    for key in (*LEGACY_KEYS, display_window.WINDOW_KEY, camera_editor.WINDOW_KEY, gss_window.WINDOW_KEY):
         old = getattr(builtins, key, None)
         if old:
             if hasattr(old, "unsubscribe"):
@@ -542,6 +543,7 @@ class Panel:
                 self.lock(ui.Button("Refresh list", clicked_fn=self.on_refresh))
                 self.lock(ui.Button("Flip up/down", clicked_fn=self.on_flip))
                 ui.Button("Display...", clicked_fn=self.on_display)
+                ui.Button("GSS...", clicked_fn=lambda: gss_window.show_window(self))
             progress = self.progress
             progress["frame"] = ui.VStack(height=0, spacing=2, visible=False)
             with progress["frame"]:

@@ -17,3 +17,6 @@ data/
 
 # Per-PC Isaac Sim install path chosen by tools/launch_isaac.bat
 tools/isaac_path.local.txt
+
+# gss server URL, access token and unfinished job ids (EVOVA GSS window)
+gss.local.json
