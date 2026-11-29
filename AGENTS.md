@@ -8,6 +8,8 @@ the same motion meets the object's surface. Before and After differ only in the 
 - Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
   Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider. `Sort` finds a grasp
   on each object's collider of the shown variant (`evova_sim/grasp.py`), so a wrong raw collider gives a wrong grasp.
+  It grips the whole cross-section near the top when it fits between the fingers, and otherwise a part of it that the
+  open fingers and the hand can reach without touching anything else.
   It lowers the open gripper there, grasps the object, and puts it in its bin. The finger width where the fingers stop is
   compared with where they should stop on the real object, the same object's edited 3DGS surface (read from its `.ply`).
   With raw colliders, floaters above an object make the robot grasp them instead (nothing to lift), floaters on its sides
@@ -25,7 +27,10 @@ the same motion meets the object's surface. Before and After differ only in the 
   (`Footwear_02.ply`, `Glove_02_winter.ply`, `tea.ply` in `data/robot/raw/`). Each capture has its own units and axes,
   so it stands each object up, scales its longest side to the real length, places it in the pile, and rotates the
   gaussians' orientation and spherical harmonics with it. There is one capture per object, so raw and edited are the same
-  for now. At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so Sort skips them.
+  for now. At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so the grasp
+  search takes a part of them (a strip of the boot near its collar, an edge of the glove). The alpha collider bridges
+  concave spots between sparse points, so on thin parts it can be several mm wider than the surface, and Sort then
+  reports a loose grip (dropped) even with the same `.ply` as raw and edited.
   Some `.ply` files store opacity as a 0 to 1 `opacity_linear` instead of a logit `opacity`; `splat_target` converts it.
   Build makes a pile's colliders one after another, each starting an interval after the previous one (panel slider,
   0.5 to 1 s) so several grow at once; each finished collider gets a band of light that sweeps up its wires once.
