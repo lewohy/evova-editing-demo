@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (55.853994148521394, 4.8743089449296875, 2.0969346780765155)
-                double3 target = (58.19895380072072, -3.4220202150294057, -0.962818040554513)
+                double3 position = (58.8, 1.1000000000000014, 1.2999999999999994)
+                double3 target = (60.2722136063334, -1.2027990443203898, 0.926230473682128)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -985,8 +985,65 @@ def Xform "World"
         double3 xformOp:translate = (60, -1.5, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
-        def Xform "Target"
+        def Xform "Target" (
+            active = true
+        )
         {
+            uniform token[] xformOpOrder = []
+
+            def Xform "raw" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_noised"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.66231
+                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
+                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_noised_splat.usdc@
+                    )
+                    {
+                    }
+                }
+            }
+
+            def Xform "edited" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_floor_removed"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, -1000)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.66231
+                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
+                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
+                    )
+                    {
+                    }
+                }
+            }
         }
 
         def Cube "Marker" (
@@ -996,6 +1053,7 @@ def Xform "World"
             rel material:binding = </World/Looks/EvovaSlotMarker>
             bool primvars:doNotCastShadows = 1
             double size = 1
+            token visibility = "invisible"
             float3 xformOp:scale = (5, 2, 1.5)
             double3 xformOp:translate = (0, 0, 0.75)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
@@ -1061,6 +1119,190 @@ def Xform "World"
                 bool inputs:enable_emission = 1
                 float inputs:metallic_constant = 0
                 float inputs:reflection_roughness_constant = 1
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlow0"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow0/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlow0/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlow0/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.545, 0.9675, 1)
+                float inputs:emissive_intensity = 4000
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 0
+                float inputs:opacity_constant = 1
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlowHalo0"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.3, 0.95, 1)
+                float inputs:emissive_intensity = 1200
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.15
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlow1"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow1/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlow1/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlow1/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.3, 0.95, 1)
+                float inputs:emissive_intensity = 4000
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 0
+                float inputs:opacity_constant = 1
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlowHalo1"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.3, 0.95, 1)
+                float inputs:emissive_intensity = 780
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.0975
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlow2"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow2/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlow2/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlow2/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.5537452, 0.97, 0.6)
+                float inputs:emissive_intensity = 4000
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 0
+                float inputs:opacity_constant = 1
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlowHalo2"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.3, 0.95, 1)
+                float inputs:emissive_intensity = 420
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.0525
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlow3"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow3/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlow3/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlow3/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.7757723, 0.9875, 0.25)
+                float inputs:emissive_intensity = 4000
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 0
+                float inputs:opacity_constant = 1
+                float inputs:specular_level = 0
+                token outputs:out
+            }
+        }
+
+        def Material "EvovaColliderGlowHalo3"
+        {
+            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+                float inputs:albedo_brightness = 0
+                color3f inputs:diffuse_color_constant = (0, 0, 0)
+                color3f inputs:emissive_color = (0.3, 0.95, 1)
+                float inputs:emissive_intensity = 144
+                bool inputs:enable_emission = 1
+                bool inputs:enable_opacity = 1
+                float inputs:opacity_constant = 0.018
                 float inputs:specular_level = 0
                 token outputs:out
             }
@@ -1165,10 +1407,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (-7.105427357601005e-15, 1.7763568394002513e-15, -9.148223871331542)
-    float3 xformOp:rotateXYZ = (70.460045, -1.1131942e-14, -164.21704)
+    custom uniform vector3d omni:kit:centerOfInterest = (-1.4210854715202004e-14, 8.881784197001252e-16, -2.7586228448267462)
+    float3 xformOp:rotateXYZ = (82.21297, -3.4986103e-14, -147.40862)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (55.853994148521394, 4.8743089449296875, 2.0969346780765155)
+    double3 xformOp:translate = (58.8, 1.1000000000000014, 1.2999999999999994)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
