@@ -352,12 +352,14 @@ class Panel:
     # --- 녹화 ---
 
     def on_record(self):
-        """장면의 시연 순서(RECORD_STEPS)를 처음부터 녹화함. 녹화 중에 누르면 멈추고 찍은 데까지 저장함."""
+        """Reset한 뒤 장면의 시연 순서(RECORD_STEPS)를 처음부터 녹화함. 녹화 중에 누르면 멈추고 찍은 데까지 저장함."""
         if self.recorder:
             self.recorder.stop()
             self.status("record", "Record: stopping...")
             return
         self.cancel_task()
+        # 앞서 돌린 상태가 영상에 남지 않도록 Reset을 누른 상태에서 시작함
+        self.on_reset()
 
         def done(text):
             self.recorder = None
