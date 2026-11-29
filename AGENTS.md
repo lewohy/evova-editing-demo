@@ -18,7 +18,8 @@ the same motion meets the object's surface. Before and After differ only in the 
   randomness, so the same 3DGS and colliders give the same result every run. Each object (3DGS and collider) is a
   kinematic body that follows the hand while held.
   A pile is a folder of `.ply` files, one per object, all in the same coordinates, with a `pile.json` that gives each object's
-  label, category and whether it is fragile (format in `evova_sim/sample_splat.py`).
+  label, category, whether it is fragile, and optional per-object collider settings (format in
+  `evova_sim/sample_splat.py`; Build and the grasp check use them instead of the scene's defaults).
   Until a captured pile exists, `evova_sim/sample_splat.py` (panel: Sample row) writes a raw/edited sample pile:
   glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
   with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
@@ -26,11 +27,14 @@ the same motion meets the object's surface. Before and After differ only in the 
   `evova_sim/capture_pile.py` (panel: Sample row) makes `captured_pile` from objects captured one at a time
   (`Footwear_02.ply`, `Glove_02_winter.ply`, `tea.ply` in `data/robot/raw/`). Each capture has its own units and axes,
   so it stands each object up, scales its longest side to the real length, places it in the pile, and rotates the
-  gaussians' orientation and spherical harmonics with it. There is one capture per object, so raw and edited are the same
-  for now. At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so the grasp
-  search takes a part of them (a strip of the boot near its collar, an edge of the glove). The alpha collider bridges
-  concave spots between sparse points, so on thin parts it can be several mm wider than the surface, and Sort then
-  reports a loose grip (dropped) even with the same `.ply` as raw and edited.
+  gaussians' orientation and spherical harmonics with it. These captures are clean, so they are the edited
+  variant; raw will be the same objects with noise added in EVOVA, and until then raw is a copy of edited.
+  At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so the grasp search
+  takes a part of them (a strip near the boot's collar, an edge of the glove). The alpha collider bridges concave spots
+  between sparse points, so with the scene's alpha it is over 1 cm too thick on the boot's thin collar, and the
+  see-through tea bottle has almost no gaussians above the default opacity. Their `pile.json` entries therefore set
+  their own collider settings (`"collider": {"alpha_m": ...}` or `{"opacity_min": ...}`); with them all three reach
+  their bins on edited.
   Some `.ply` files store opacity as a 0 to 1 `opacity_linear` instead of a logit `opacity`; `splat_target` converts it.
   Build makes a pile's colliders one after another, each starting an interval after the previous one (panel slider,
   0.5 to 1 s) so several grow at once; each finished collider gets a band of light that sweeps up its wires once.
