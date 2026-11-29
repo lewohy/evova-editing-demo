@@ -3,9 +3,9 @@
 물체 묶음은 모든 ply가 한 좌표계에 있어야 하지만(splat_target 참고), 물체를 하나씩 찍은 ply는 단위와 방향이 제각각임.
 그래서 물체마다 위쪽 방향, 가장 긴 쪽의 실제 길이, 더미 안 자리를 정하고 가우시안을 옮겨 새 ply로 씀.
 위치와 함께 가우시안의 회전(쿼터니언), 크기, 보는 방향에 따른 색(SH 계수)도 같이 돌림.
-원본 ply는 <data>/raw/에 두고, 결과는 raw/와 edited/의 <NAME>/ 폴더에 씀 (sample_splat과 같은 좌표 보정값을 씀).
-원본은 깨끗한 3DGS라 edited(실제 물체)로 씀.
-raw는 EVOVA에서 여기에 잡티를 더한 ply로 바꿀 예정이고, 그 전까지는 edited와 같음.
+깨끗한 원본 ply(edited)는 <data>/edited/에, EVOVA에서 같은 원본에 잡티를 더한 ply(raw)는 <data>/raw/에 같은 이름으로 둠.
+배치는 늘 깨끗한 원본으로 정하고 raw에도 같은 배치를 씀 (잡티가 있는 ply로 따로 정하면 raw와 edited 자리가 어긋남).
+raw 원본이 없으면 raw는 edited와 같음. 결과는 raw/와 edited/의 <NAME>/ 폴더에 씀 (sample_splat과 같은 좌표 보정값을 씀).
 """
 
 import json
@@ -82,8 +82,8 @@ def exists(project_root, site):
 
 
 def sources_ready(project_root, site):
-    """원본 ply가 모두 raw/에 있는지."""
-    folder = splat_target.variant_dir(project_root, site, "raw")
+    """깨끗한 원본 ply가 모두 edited/에 있는지."""
+    folder = splat_target.variant_dir(project_root, site, "edited")
     return all(os.path.exists(os.path.join(folder, obj.source + ".ply")) for obj in OBJECTS)
 
 
@@ -235,13 +235,24 @@ def _to_ply_matrix():
     return np.array(((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
 
 
-def transform_object(vertices, obj):
-    """원본 ply 정점을 자리에 놓은 표준 3DGS ply 정점과, 자리 좌표의 집을 곳 계산용 점을 돌려줌."""
+def placement_of(vertices, obj):
+    """깨끗한 원본 ply 정점으로 정한 배치 (회전, 배율, 이동)."""
+    positions = np.column_stack([vertices[a] for a in "xyz"]).astype(np.float64)
+    opacities = 1.0 / (1.0 + np.exp(-splat_target.opacity_logits(vertices)))
+    return placement(positions, opacities, obj)
+
+
+def transform_object(vertices, obj, place=None):
+    """원본 ply 정점을 자리에 놓은 표준 3DGS ply 정점과, 자리 좌표의 집을 곳 계산용 점을 돌려줌.
+
+    place는 placement_of로 깨끗한 원본에서 구한 배치. 잡티를 더한 원본도 같은 배치로 놓아야 edited와 겹침.
+    없으면 vertices로 구함.
+    """
     names = vertices.dtype.names
     positions = np.column_stack([vertices[a] for a in "xyz"]).astype(np.float64)
     logits = splat_target.opacity_logits(vertices)
     opacities = 1.0 / (1.0 + np.exp(-logits))
-    rotation, scale, offset = placement(positions, opacities, obj)
+    rotation, scale, offset = place or placement(positions, opacities, obj)
     placed = scale * positions @ rotation.T + offset
     to_ply = _to_ply_matrix()
     total = to_ply @ rotation
@@ -300,36 +311,43 @@ def _write_pile_info(folder):
 def generate(project_root, site, on_status=None):
     """원본 ply들로 raw와 edited 더미를 만들고 (만든 폴더 수, 집기 너무 넓은 물체들)을 돌려줌.
 
+    edited/의 깨끗한 원본으로 배치를 정하고, raw/에 같은 이름의 원본(잡티를 더한 것)이 있으면 같은 배치로 놓음.
+    raw 원본이 없으면 raw는 edited와 같음.
     이미 있는 폴더의 ply는 그대로 두고 pile.json만 다시 씀 (불러와 있는 파일을 덮어쓰지 않기 위함).
     """
-    raw_dir = splat_target.variant_dir(project_root, site, "raw")
-    folders = [os.path.join(splat_target.variant_dir(project_root, site, v), NAME) for v in splat_target.VARIANTS]
-    for folder in folders:
+    dirs = {v: splat_target.variant_dir(project_root, site, v) for v in splat_target.VARIANTS}
+    targets = []
+    for variant, folder in ((v, os.path.join(d, NAME)) for v, d in dirs.items()):
         if os.path.exists(folder):
             _write_pile_info(folder)
-    targets = [f for f in folders if not os.path.exists(f)]
+        else:
+            targets.append((variant, folder, folder + ".writing"))
     if not targets:
         return 0, []
-    temps = [f + ".writing" for f in targets]
-    for temp in temps:
+    for _variant, _folder, temp in targets:
         os.makedirs(temp, exist_ok=True)
     too_wide = []
     for obj in OBJECTS:
         if on_status:
             on_status(f"placing {obj.name}")
-        vertices, surface = transform_object(
-            splat_target.read_ply_vertices(os.path.join(raw_dir, obj.source + ".ply")), obj
-        )
+        clean = splat_target.read_ply_vertices(os.path.join(dirs["edited"], obj.source + ".ply"))
+        place = placement_of(clean, obj)
+        clean_out, surface = transform_object(clean, obj, place)
+        del clean
         plan = grasp.plan(surface)
         if plan is None or plan.width_m > grasp.MAX_GRIP_WIDTH_M:
             too_wide.append(obj.name if plan is None else f"{obj.name} ({plan.width_m * 100:.1f} cm)")
-        for temp in temps:
+        for variant, _folder, temp in targets:
+            source = os.path.join(dirs[variant], obj.source + ".ply")
+            if variant != "edited" and os.path.exists(source):
+                vertices, _surface = transform_object(splat_target.read_ply_vertices(source), obj, place)
+            else:
+                vertices = clean_out
             write_ply(os.path.join(temp, obj.name + ".ply"), vertices)
-    for folder, temp in zip(targets, temps, strict=True):
+    for variant, folder, temp in targets:
         _write_pile_info(temp)
         # 다 쓴 뒤에 폴더 이름을 바꿔서, 쓰다 만 묶음이 목록에 보이지 않게 함
         os.replace(temp, folder)
-        variant = os.path.basename(os.path.dirname(folder))
         splat_target.save_alignment(
             splat_target.asset_files(project_root, site, variant, NAME)[2], sample_splat.ALIGNMENT
         )
