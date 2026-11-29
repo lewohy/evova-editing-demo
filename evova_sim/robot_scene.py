@@ -241,9 +241,12 @@ def build_bins(stage):
                 UsdPhysics.MeshCollisionAPI(part).GetApproximationAttr().Set(UsdPhysics.Tokens.none)
 
 
-def build(stage, project_root):
-    """장면을 모두 지우고 바닥, 조명, Franka, 분류함, 빈 3DGS 자리를 만듦."""
-    scene_base.clear_stage(stage)
+def build(stage, project_root, keep=()):
+    """장면을 모두 지우고 바닥, 조명, Franka, 분류함, 빈 3DGS 자리를 만듦.
+
+    keep의 prim은 남김 (scene_base.clear_stage).
+    """
+    scene_base.clear_stage(stage, keep)
     scene_base.add_default_light(stage, exposure=LIGHT_EXPOSURE)
     scene_base.add_sun(stage, intensity=SUN_INTENSITY)
     physics = scene_base.add_physics_scene(stage)

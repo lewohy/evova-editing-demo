@@ -150,9 +150,12 @@ def build_physics_scene(stage):
     context.CreateLongitudinalAxisAttr(PhysxSchema.Tokens.posX)
 
 
-def build(stage, project_root):
-    """장면을 모두 지우고 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리를 만듦."""
-    scene_base.clear_stage(stage)
+def build(stage, project_root, keep=()):
+    """장면을 모두 지우고 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리를 만듦.
+
+    keep의 prim은 남김 (scene_base.clear_stage).
+    """
+    scene_base.clear_stage(stage, keep)
     scene_base.add_default_light(stage)
     scene_base.add_sun(stage)
     build_physics_scene(stage)

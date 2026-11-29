@@ -35,13 +35,43 @@ GROUND_SIZE = 25.0
 GROUND_COLOR = (0.5, 0.5, 0.5)
 
 
-def clear_stage(stage):
+def _keeps_below(path, keep):
+    """keep 중에 path이거나 path 아래에 있는 것이 있는지."""
+    return any(k.HasPrefix(path) for k in keep)
+
+
+def _remove_prims_except(stage, prim, keep):
+    """prim을 지우되 keep 경로의 prim과 그 조상은 남김 (조상의 다른 자식은 지움)."""
+    path = prim.GetPath()
+    if path in keep:
+        return
+    if not _keeps_below(path, keep):
+        stage.RemovePrim(path)
+        return
+    for child in prim.GetChildren():
+        _remove_prims_except(stage, child, keep)
+
+
+def _remove_specs_except(stage, spec, keep):
+    """세션 레이어용: spec을 지우되 keep 경로와 그 조상의 spec은 남김."""
+    if spec.path in keep:
+        return
+    if not _keeps_below(spec.path, keep):
+        stage.RemovePrim(spec.path)
+        return
+    for child in list(spec.nameChildren):
+        _remove_specs_except(stage, child, keep)
+
+
+def clear_stage(stage, keep=()):
     """장면의 모든 요소를 지우고 단위(m, Z 위쪽)와 /World, 물리 장면만 남김.
 
     물리 장면까지 지웠다가 다시 만들면 Isaac Sim이 재생할 때 기본 /PhysicsScene을 하나 더 만들어서,
     두 물리 장면이 번갈아 스텝을 돌아 스텝 시간이 1/60초와 1/120초로 오락가락함.
     그래서 물리 장면 prim은 남겨 두고 값만 다시 씀.
+    keep은 /World 아래에서 지우지 않을 prim 경로들임. 그 조상도 남지만 조상의 다른 자식은 지움.
     """
+    keep = {Sdf.Path(str(p)) for p in keep} | {Sdf.Path(PHYSICS_SCENE_PATH)}
     with Sdf.ChangeBlock():
         for prim in stage.GetPseudoRoot().GetChildren():
             name = prim.GetName()
@@ -50,16 +80,14 @@ def clear_stage(stage):
             stage.RemovePrim(prim.GetPath())
         world = stage.GetPrimAtPath(WORLD_PATH)
         for child in world.GetChildren() if world else ():
-            if child.GetPath() != PHYSICS_SCENE_PATH:
-                stage.RemovePrim(child.GetPath())
+            _remove_prims_except(stage, child, keep)
         # 재생했던 장면은 세션 레이어에도 /World 아래 값이 남아서, 루트 레이어에서 지워도 타입 없는 빈 prim으로 남음.
         # 그러면 다시 만들 때 이미 있는 것으로 보고 위치를 쓰지 않으므로 세션 레이어의 값도 지움.
         session = stage.GetSessionLayer()
         world_spec = session.GetPrimAtPath(WORLD_PATH)
         with Usd.EditContext(stage, session):
             for child in list(world_spec.nameChildren) if world_spec else ():
-                if child.path != PHYSICS_SCENE_PATH:
-                    stage.RemovePrim(child.path)
+                _remove_specs_except(stage, child, keep)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     stage.SetTimeCodesPerSecond(TIME_CODES_PER_SECOND)

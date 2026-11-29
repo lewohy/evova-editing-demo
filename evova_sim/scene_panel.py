@@ -473,14 +473,20 @@ class Panel:
         return lambda: variant in self.loads or self.state["warm_until"].get(variant, 0.0) > demo_clock.now()
 
     def on_reset(self):
-        """장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태로 다시 만듦."""
+        """장면의 모든 요소를 지우고 3DGS를 불러오기 직전 상태로 다시 만듦.
+
+        불러 둔 3DGS prim만은 지우지 않고 땅 아래로 치움. 지웠던 3DGS 파일을 다시 참조하면 렌더러가 색을 잃어
+        가우시안이 검거나 잿빛으로 그려지기 때문임. 남겨 두면 Load가 다시 참조하지 않고 그대로 자리로 올림.
+        """
         self.controls.before_reset()
         # stop()은 다음 프레임에 적용되므로 바로 적용함 (재생 중에 물리 prim을 지우면 PhysX 오류가 남)
         timeline = omni.timeline.get_timeline_interface()
         timeline.stop()
         timeline.commit()
         stage = self.stage()
-        self.scene.build(stage, self.project_root)
+        keep = [path for variant in splat_target.VARIANTS for path in splat_target.splat_paths(stage, variant)]
+        self.scene.build(stage, self.project_root, keep)
+        splat_target.show(stage, None)
         # 표시 설정 창에서 바꾼 값이 current()에 있으므로 그것을 씀
         display_settings.apply(stage, display_settings.current())
         self.state["warm_until"].clear()
