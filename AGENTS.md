@@ -48,6 +48,9 @@ the same motion meets the object's surface. Before and After differ only in the 
   Do not delete and rewrite `.usdc` files that the open stage has loaded: Isaac Sim can crash when it loads a new file at
   the same path. Open another stage first, then rewrite them and open the scene again.
   Isaac Sim's 3DGS renderer draws a flat splat only from its local -Z side, so surface splats face inward.
+  When a 3DGS `.usdc` is referenced again after its prim was deleted in the same stage, the renderer draws its gaussians
+  black or flat gray until the stage is reopened. So Reset keeps the loaded 3DGS prims (parked under the ground) and
+  Load reuses them instead of referencing the file again.
 
 ## Layout
 
@@ -63,7 +66,8 @@ the same motion meets the object's surface. Before and After differ only in the 
   Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
   refer to names registered in `director.scripts` (`scene_panel.py` and each scene's `Controls.scripts`).
   The panel's `Record` button (`evova_sim/recorder.py`) resets the scene, then presses the scene's `RECORD_STEPS`
-  buttons with their camera scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`. It is not real time: each
+  buttons with their camera scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`.
+  Frames are not recorded while a Load button runs, so the video starts on the loaded 3DGS. It is not real time: each
   frame moves the timeline (with auto update off, so physics steps follow it) and `demo_clock` forward by 1/30 s, then
   hands the rendered viewport to the encoder. A slow GPU only makes recording take longer (about 0.2 s per 1080p frame
   on the 8 GB work PC). Anything timed while the timeline is stopped (animations, camera moves, waits) must read
