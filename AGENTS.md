@@ -62,8 +62,8 @@ the same motion meets the object's surface. Before and After differ only in the 
   Camera scenarios per panel button live in `scenes/<scene>_camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
   Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
   refer to names registered in `director.scripts` (`scene_panel.py` and each scene's `Controls.scripts`).
-  The panel's `Record` button (`evova_sim/recorder.py`) presses the scene's `RECORD_STEPS` buttons with their camera
-  scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`. It is not real time: each
+  The panel's `Record` button (`evova_sim/recorder.py`) resets the scene, then presses the scene's `RECORD_STEPS`
+  buttons with their camera scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`. It is not real time: each
   frame moves the timeline (with auto update off, so physics steps follow it) and `demo_clock` forward by 1/30 s, then
   hands the rendered viewport to the encoder. A slow GPU only makes recording take longer (about 0.2 s per 1080p frame
   on the 8 GB work PC). Anything timed while the timeline is stopped (animations, camera moves, waits) must read
