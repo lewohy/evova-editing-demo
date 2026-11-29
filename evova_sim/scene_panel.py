@@ -35,6 +35,7 @@ from . import (
     gss_window,
     recorder,
     robot_scene,
+    splat_collider,
     splat_target,
     vehicle_drive,
 )
@@ -615,14 +616,17 @@ class Panel:
         # 계산은 백그라운드에서 하고, 끝나면 ready에서 생성 애니메이션이 시작됨
         self.state["busy"] = f"Computing {method} collider{'s' if count > 1 else ''}..."
         self.status("collider", f"Collider: computing {method}...")
+        overrides = splat_target.collider_overrides(stage, self.project_root, self.site, shown)
         for i in range(count):
+            settings = overrides.get(splats[i], {})
             collider_animation.animate_splat_collider(
                 stage,
                 splats[i],
                 method=method,
                 duration_s=duration,
                 voxel_size_m=self.site.collider_voxel_m,
-                alpha_m=self.site.collider_alpha_m,
+                alpha_m=settings.get("alpha_m", self.site.collider_alpha_m),
+                opacity_min=settings.get("opacity_min", splat_collider.DEFAULT_OPACITY_MIN),
                 downsample_m=self.site.collider_downsample_m,
                 collider_name=splat_target.COLLIDER_NAME,
                 visible=SHOW_COLLIDER_MESH,

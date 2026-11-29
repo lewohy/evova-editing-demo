@@ -46,6 +46,9 @@ NAME_KEY = "evova:splatName"
 
 SPLAT_SUFFIX = "_splat.usdc"
 ALIGN_SUFFIX = ".align.json"
+# 물체 묶음의 물체 정보 파일과, 그 안에서 물체마다 충돌체 설정을 덮어쓸 수 있는 키 ("collider" 아래)
+PILE_FILE = "pile.json"
+COLLIDER_KEYS = ("alpha_m", "opacity_min")
 SPLAT_PRIM_NAME = "Splat"
 SPLAT_UP_AXIS = "Z"  # 메타데이터만 장면과 맞춤 (점 좌표는 원본 축 그대로)
 # 변환 중에는 이 이름으로 쓰고 끝나면 바꿔서, 쓰다 만 .usdc를 불러오지 않게 함
@@ -166,6 +169,33 @@ def list_plys(project_root, site, variant):
 
 def is_group(project_root, site, variant, name):
     return os.path.isdir(os.path.join(variant_dir(project_root, site, variant), name))
+
+
+def load_pile(folder):
+    """물체 묶음 폴더의 pile.json (물체 이름 → 정보). 없으면 빈 dict."""
+    path = os.path.join(folder, PILE_FILE)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["objects"]
+
+
+def collider_overrides(stage, project_root, site, variant):
+    """지금 불린 물체 묶음에서 splat 경로 → pile.json의 물체별 충돌체 설정 ({COLLIDER_KEYS 중 일부}).
+
+    물체마다 모양과 3DGS 품질이 달라서 Site의 충돌체 설정이 모두에 맞지는 않음.
+    예를 들어 비치는 페트병은 불투명도 기준을 낮추고, 얇은 부분이 있는 신발은 alpha를 줄임.
+    """
+    name = loaded_name(stage, variant)
+    if not name or not is_group(project_root, site, variant, name):
+        return {}
+    pile = load_pile(os.path.join(variant_dir(project_root, site, variant), name))
+    overrides = {}
+    for obj, info in pile.items():
+        settings = {k: float(v) for k, v in info.get("collider", {}).items() if k in COLLIDER_KEYS}
+        if settings:
+            overrides[f"{align_path(variant)}/{object_prim_name(obj)}/{SPLAT_PRIM_NAME}"] = settings
+    return overrides
 
 
 def group_objects(project_root, site, variant, name):

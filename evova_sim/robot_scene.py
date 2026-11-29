@@ -619,7 +619,7 @@ class Controls:
         if not name or not splat_target.is_group(self.panel.project_root, SITE, shown, name):
             return None
         folder = os.path.join(splat_target.variant_dir(self.panel.project_root, SITE, shown), name)
-        info = sample_splat.load_pile(folder)
+        info = splat_target.load_pile(folder)
         paths = set(splat_target.object_paths(stage, shown))
         objects = []
         for obj, data in info.items():
@@ -664,7 +664,9 @@ class Controls:
         if not os.path.exists(ply_path) or alignment is None:
             return None
         positions, opacities = splat_target.read_ply_points(ply_path)
-        points = positions[opacities >= splat_collider.DEFAULT_OPACITY_MIN]
+        # 충돌체와 같은 불투명도 기준으로 표면을 봄 (pile.json의 물체별 설정)
+        opacity_min = float(info.get("collider", {}).get("opacity_min", splat_collider.DEFAULT_OPACITY_MIN))
+        points = positions[opacities >= opacity_min]
         stage = self.panel.stage()
         cache = UsdGeom.XformCache(Usd.TimeCode.Default())
         splat = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(f"{path}/{splat_target.SPLAT_PRIM_NAME}"))
@@ -904,10 +906,7 @@ class Controls:
 
     def on_make_captured(self):
         root = self.panel.project_root
-        if capture_pile.exists(root, SITE):
-            self.panel.status("splat", f"3DGS: {capture_pile.NAME} already exists in raw/ and edited/")
-            return
-        if not capture_pile.sources_ready(root, SITE):
+        if not capture_pile.exists(root, SITE) and not capture_pile.sources_ready(root, SITE):
             names = ", ".join(f"{obj.source}.ply" for obj in capture_pile.OBJECTS)
             self.panel.status("splat", f"3DGS: put {names} in raw/ first")
             return
@@ -923,6 +922,10 @@ class Controls:
                 self.panel.status("splat", f"3DGS: making {capture_pile.NAME} failed ({error})")
                 return
             self.panel.on_refresh()
+            if not result["written"]:
+                # 이미 있는 묶음은 ply를 그대로 두고 pile.json(물체 정보와 충돌체 설정)만 다시 씀
+                self.panel.status("splat", f"3DGS: updated pile.json of {capture_pile.NAME} (Build again to apply)")
+                return
             note = f"; too wide to grasp: {', '.join(result['too_wide'])}" if result["too_wide"] else ""
             self.panel.status(
                 "splat", f"3DGS: wrote {result['written']} pile(s) (select {capture_pile.NAME} and Load){note}"

@@ -4,7 +4,8 @@
 그래서 물체마다 위쪽 방향, 가장 긴 쪽의 실제 길이, 더미 안 자리를 정하고 가우시안을 옮겨 새 ply로 씀.
 위치와 함께 가우시안의 회전(쿼터니언), 크기, 보는 방향에 따른 색(SH 계수)도 같이 돌림.
 원본 ply는 <data>/raw/에 두고, 결과는 raw/와 edited/의 <NAME>/ 폴더에 씀 (sample_splat과 같은 좌표 보정값을 씀).
-지금은 물체마다 ply가 하나뿐이라 raw와 edited가 같음.
+원본은 깨끗한 3DGS라 edited(실제 물체)로 씀.
+raw는 EVOVA에서 여기에 잡티를 더한 ply로 바꿀 예정이고, 그 전까지는 edited와 같음.
 """
 
 import json
@@ -47,6 +48,7 @@ class CapturedObject:
     up: 원본 좌표에서 물체의 위쪽 방향. "thinnest"면 가장 얇은 방향을 위로 둠 (눕혀 놓는 물체).
     length_m: 가장 긴 쪽의 실제 길이
     position, yaw_deg: 더미 가운데 기준 바닥 위치 (m)와 Z축 회전 (도). 회전 0이면 가장 긴 수평 방향이 +X임.
+    collider: pile.json에 쓰는 물체별 충돌체 설정 (splat_target.COLLIDER_KEYS). 없으면 장면 기본값을 씀.
     """
 
     name: str
@@ -58,16 +60,20 @@ class CapturedObject:
     length_m: float
     position: tuple
     yaw_deg: float
+    collider: tuple = ()
 
 
-# 키가 큰 물체(부츠, 페트병)는 로봇에서 먼 쪽(+X)에 두어, 다른 물체를 집는 손과 팔뚝이 지나는 자리를 비움
+# 키가 큰 물체(부츠, 페트병)는 로봇에서 먼 쪽(+X)에 두어, 다른 물체를 집는 손과 팔뚝이 지나는 자리를 비움.
+# 부츠는 쥐는 입구 쪽이 얇아서, alpha가 크면 점 사이 오목한 곳을 덮어 충돌체가 실제보다 1cm 넘게 두꺼워짐.
+# 페트병은 비쳐서 불투명도 0.5 이상인 가우시안이 거의 없으므로 기준을 낮춤.
+# 두 값은 edited(지금 ply)에서 충돌체로 정한 쥐는 폭이 실제 표면 폭과 4mm 안으로 맞는 값임.
 OBJECTS = (
     CapturedObject("boot", "boot", "textile", False, "Footwear_02", up=(0.0, -1.0, 0.0), length_m=0.28,
-                   position=(0.1, 0.1), yaw_deg=0.0),
+                   position=(0.1, 0.1), yaw_deg=0.0, collider=(("alpha_m", 0.02),)),
     CapturedObject("glove", "winter glove", "textile", False, "Glove_02_winter", up="thinnest", length_m=0.26,
                    position=(-0.1, -0.08), yaw_deg=0.0),
     CapturedObject("tea_bottle", "tea bottle", "plastic", False, "tea", up=(0.0, -1.0, 0.0), length_m=0.21,
-                   position=(0.15, -0.12), yaw_deg=0.0),
+                   position=(0.15, -0.12), yaw_deg=0.0, collider=(("opacity_min", 0.1),)),
 )  # fmt: skip
 
 
@@ -260,7 +266,7 @@ def transform_object(vertices, obj):
     q = _multiply_quaternions(_quaternion(total), q)
     for i in range(4):
         out[f"rot_{i}"] = q[:, i]
-    surface = placed[opacities >= splat_collider.DEFAULT_OPACITY_MIN]
+    surface = placed[opacities >= dict(obj.collider).get("opacity_min", splat_collider.DEFAULT_OPACITY_MIN)]
     return out, surface
 
 
@@ -276,20 +282,38 @@ def write_ply(path, vertices):
         f.write(vertices.tobytes())
 
 
+def pile_info():
+    """pile.json에 쓰는 물체 정보 (물체 이름 → 정보)."""
+    pile = {}
+    for obj in OBJECTS:
+        pile[obj.name] = {"label": obj.label, "category": obj.category, "fragile": obj.fragile}
+        if obj.collider:
+            pile[obj.name]["collider"] = dict(obj.collider)
+    return pile
+
+
+def _write_pile_info(folder):
+    with open(os.path.join(folder, splat_target.PILE_FILE), "w", encoding="utf-8") as f:
+        json.dump({"objects": pile_info()}, f, indent=2)
+
+
 def generate(project_root, site, on_status=None):
     """원본 ply들로 raw와 edited 더미를 만들고 (만든 폴더 수, 집기 너무 넓은 물체들)을 돌려줌.
 
-    이미 있는 폴더는 그대로 둠 (불러와 있는 파일을 덮어쓰지 않기 위함).
+    이미 있는 폴더의 ply는 그대로 두고 pile.json만 다시 씀 (불러와 있는 파일을 덮어쓰지 않기 위함).
     """
     raw_dir = splat_target.variant_dir(project_root, site, "raw")
     folders = [os.path.join(splat_target.variant_dir(project_root, site, v), NAME) for v in splat_target.VARIANTS]
+    for folder in folders:
+        if os.path.exists(folder):
+            _write_pile_info(folder)
     targets = [f for f in folders if not os.path.exists(f)]
     if not targets:
         return 0, []
     temps = [f + ".writing" for f in targets]
     for temp in temps:
         os.makedirs(temp, exist_ok=True)
-    pile, too_wide = {}, []
+    too_wide = []
     for obj in OBJECTS:
         if on_status:
             on_status(f"placing {obj.name}")
@@ -301,10 +325,8 @@ def generate(project_root, site, on_status=None):
             too_wide.append(obj.name if plan is None else f"{obj.name} ({plan.width_m * 100:.1f} cm)")
         for temp in temps:
             write_ply(os.path.join(temp, obj.name + ".ply"), vertices)
-        pile[obj.name] = {"label": obj.label, "category": obj.category, "fragile": obj.fragile}
     for folder, temp in zip(targets, temps, strict=True):
-        with open(os.path.join(temp, sample_splat.PILE_FILE), "w", encoding="utf-8") as f:
-            json.dump({"objects": pile}, f, indent=2)
+        _write_pile_info(temp)
         # 다 쓴 뒤에 폴더 이름을 바꿔서, 쓰다 만 묶음이 목록에 보이지 않게 함
         os.replace(temp, folder)
         variant = os.path.basename(os.path.dirname(folder))

@@ -1,7 +1,8 @@
 """분리수거 더미 샘플 3DGS를 만듦 (실제 촬영한 3DGS가 준비되기 전에 시연 흐름을 돌려 보기 위함).
 
 물체마다 ply 하나를 <data>/raw/<더미>/, <data>/edited/<더미>/에 같은 이름으로 쓰고 (물체 묶음, splat_target 참고),
-물체 정보는 같은 폴더의 pile.json에 씀: {"objects": {물체 이름: {"label", "category", "fragile"}}}.
+물체 정보는 같은 폴더의 pile.json에 씀: {"objects": {물체 이름: {"label", "category", "fragile", "collider"(선택)}}}.
+"collider"는 물체별 충돌체 설정이고 없으면 장면 기본값을 씀 (splat_target.collider_overrides).
 집을 곳은 적지 않음. 로봇이 충돌체를 보고 정함 (grasp, robot_scene 참고).
 유리병과 유리 단지는 회전체 모양을 직접 만들고, 캔과 플라스틱 병은 Isaac Sim 샘플 에셋(YCB)의 표면을 씀.
 메시 표면에 색을 입힌 납작한 가우시안을 고르게 뿌림. 시드가 고정이라 다시 만들어도 같은 점이 나옴.
@@ -29,7 +30,7 @@ from . import grasp, splat_target
 
 NAME = "sample_recycling_pile"
 LABEL = "recycling pile"
-PILE_FILE = "pile.json"
+PILE_FILE = splat_target.PILE_FILE
 YCB = "/Isaac/Props/YCB/Axis_Aligned/"
 TEXTURE_INPUT = "diffuse_texture"
 FALLBACK_COLOR = (0.6, 0.6, 0.6)
@@ -130,15 +131,6 @@ ALIGNMENT = splat_target.Alignment(up="y_up", center_x=0.0, center_z=0.0, ground
 
 def exists(project_root, site):
     return all(splat_target.is_group(project_root, site, v, NAME) for v in splat_target.VARIANTS)
-
-
-def load_pile(folder):
-    """물체 묶음 폴더의 pile.json (물체 이름 → 정보). 없으면 빈 dict."""
-    path = os.path.join(folder, PILE_FILE)
-    if not os.path.exists(path):
-        return {}
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)["objects"]
 
 
 # --- 모양 만들기 ---
