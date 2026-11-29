@@ -54,6 +54,9 @@ CONVERTING_SUFFIX = "_splat.converting.usdc"
 CONVERTING_KEY = "_evova_converting"
 # ply 속성 형식 → numpy 형식
 PLY_TYPES = {"float": "f4", "float32": "f4", "double": "f8", "uchar": "u1", "uint8": "u1", "int": "i4", "uint": "u4"}
+# 불투명도를 로짓 대신 0~1 값으로 담는 ply의 속성 이름과, 로짓으로 바꿀 때 0과 1에서 띄우는 값
+LINEAR_OPACITY = "opacity_linear"
+LINEAR_OPACITY_EPS = 1e-6
 
 # 안 쓰는 3DGS를 치워 두는 위치 (자리 기준, m)
 PARK_OFFSET = (0.0, 0.0, -1000.0)
@@ -372,8 +375,8 @@ def show(stage, variant):
 # --- 불러오기 ---
 
 
-def read_ply_points(ply_path):
-    """3DGS ply의 (위치 N x 3, 불투명도 0~1) 배열. 장면에 불리지 않은 ply를 읽을 때 씀 (이진 little endian만 읽음)."""
+def _read_ply_vertices(ply_path):
+    """ply의 정점 속성을 구조체 배열로 읽음 (이진 little endian만 읽음)."""
     with open(ply_path, "rb") as f:
         header = []
         while not header or header[-1] != "end_header":
@@ -390,9 +393,24 @@ def read_ply_points(ply_path):
                 count = int(words[2])
             elif words[0] == "property":
                 fields.append((words[2], "<" + PLY_TYPES[words[1]]))
-        data = np.frombuffer(f.read(), dtype=np.dtype(fields), count=count)
+        return np.frombuffer(f.read(), dtype=np.dtype(fields), count=count)
+
+
+def _opacity_logits(data):
+    """정점 배열의 불투명도를 로짓으로 돌려줌. 대부분의 ply는 로짓(opacity)으로 담지만,
+    압축했다 푼 ply 중에는 0~1 값(opacity_linear)으로 담고 양자화 때문에 범위를 조금 벗어나는 것도 있음.
+    """
+    if "opacity" in data.dtype.names:
+        return data["opacity"].astype(np.float64)
+    linear = np.clip(data[LINEAR_OPACITY].astype(np.float64), LINEAR_OPACITY_EPS, 1.0 - LINEAR_OPACITY_EPS)
+    return np.log(linear / (1.0 - linear))
+
+
+def read_ply_points(ply_path):
+    """3DGS ply의 (위치 N x 3, 불투명도 0~1) 배열. 장면에 불리지 않은 ply를 읽을 때 씀."""
+    data = _read_ply_vertices(ply_path)
     positions = np.column_stack([data[axis] for axis in "xyz"]).astype(np.float64)
-    opacities = 1.0 / (1.0 + np.exp(-data["opacity"].astype(np.float64)))  # ply에는 로짓으로 들어 있음
+    opacities = 1.0 / (1.0 + np.exp(-_opacity_logits(data)))
     return positions, opacities
 
 
@@ -400,6 +418,11 @@ def convert(ply_path, usdc_path):
     from omni.kit.converter.gsplat import read_ply, write_gaussian_splat_usd
 
     data = read_ply(ply_path)
+    vertices = _read_ply_vertices(ply_path)
+    if "opacity" not in vertices.dtype.names:
+        # 변환기는 opacity가 없으면 모두 0(반투명)으로 두므로, 0~1 값을 로짓으로 바꿔 넣음
+        data.opacities = _opacity_logits(vertices).astype(np.float32)
+    del vertices
     temp_path = usdc_path[: -len(SPLAT_SUFFIX)] + CONVERTING_SUFFIX
     write_gaussian_splat_usd(data, temp_path, source_file=ply_path, prim_name=SPLAT_PRIM_NAME, up_axis=SPLAT_UP_AXIS)
     os.replace(temp_path, usdc_path)
