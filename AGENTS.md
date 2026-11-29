@@ -5,7 +5,7 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
 - Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
-- Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic), glass first.
+- Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
   Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider. `Sort` finds a grasp
   on each object's collider of the shown variant (`evova_sim/grasp.py`), so a wrong raw collider gives a wrong grasp.
   It lowers the open gripper there, grasps the object, and puts it in its bin. The finger width where the fingers stop is
@@ -21,6 +21,12 @@ the same motion meets the object's surface. Before and After differ only in the 
   glass bottles and a jar built as solids of revolution, and cans and a plastic bottle from Isaac Sim's YCB assets,
   with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
   out of the space the hand and forearm sweep for their neighbors.
+  `evova_sim/capture_pile.py` (panel: Sample row) makes `captured_pile` from objects captured one at a time
+  (`Footwear_02.ply`, `Glove_02_winter.ply`, `tea.ply` in `data/robot/raw/`). Each capture has its own units and axes,
+  so it stands each object up, scales its longest side to the real length, places it in the pile, and rotates the
+  gaussians' orientation and spherical harmonics with it. There is one capture per object, so raw and edited are the same
+  for now. At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so Sort skips them.
+  Some `.ply` files store opacity as a 0 to 1 `opacity_linear` instead of a logit `opacity`; `splat_target` converts it.
   Build makes a pile's colliders one after another, each starting an interval after the previous one (panel slider,
   0.5 to 1 s) so several grow at once; each finished collider gets a band of light that sweeps up its wires once.
   Shift+Build moves the camera to a view of the whole pile from a side the objects do not block
