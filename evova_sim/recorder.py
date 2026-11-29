@@ -7,6 +7,7 @@ GPU가 느리면 녹화가 오래 걸릴 뿐이고, 영상은 끊기지 않고 �
 - 타임라인을 멈춘 채 하는 연출(Load, Build, 카메라 이동)은 demo_clock을 따르므로, demo_clock도 같이 넘김.
 시연 순서는 장면 모듈의 RECORD_STEPS ((제어판 버튼 키, 끝난 뒤 기다릴 초), ...)이고,
 버튼은 Shift + 클릭처럼 카메라 시나리오와 함께 누름. 시작 전에 장면의 Controls.before_record()로 처음 상태를 만듦.
+Load 버튼이 3DGS를 불러오는 동안은 찍지 않고, 다 불러온 화면부터 찍음.
 영상은 data/recordings/<장면>_<날짜시각>.mp4에 저장됨. 프레임 이미지는 파일로 남기지 않고 바로 인코딩함.
 """
 
@@ -31,6 +32,8 @@ RESOLUTION = (1920, 1080)
 # 시간을 넘긴 뒤 화면을 받기 전에 기다리는 업데이트 수. 실시간 RTX의 시간 누적(노이즈 제거 등)이 자리 잡게 함.
 SETTLE_UPDATES = 4
 LEAD_IN_S = 1.0  # 첫 버튼을 누르기 전에 찍는 시간
+# 누르는 동안 찍지 않는 버튼 (3DGS 불러오기). 다 불러온 뒤 기다리는 시간부터 찍음.
+UNRECORDED_KEYS = ("load_raw", "load_edited")
 STEP_TIMEOUT_S = 600.0  # 버튼 하나가 녹화 시간으로 이만큼 지나도 끝나지 않으면 녹화를 멈춤
 RECORDINGS_DIR = os.path.join("data", "recordings")
 ENCODER_EXTENSION = "omni.videoencoding"
@@ -229,13 +232,20 @@ class Recorder:
     async def _run(self):
         app = omni.kit.app.get_app()
         state = {"index": -1, "key": None, "hold": 0.0, "running": False, "started": 0.0}
-        state["until"] = demo_clock.now() + LEAD_IN_S
+        # 첫 버튼이 찍지 않는 버튼이면 그 버튼이 끝난 뒤가 영상의 시작이므로 앞에 둘 시간이 없음
+        lead_in = 0.0 if self.steps and self.steps[0][0] in UNRECORDED_KEYS else LEAD_IN_S
+        state["until"] = demo_clock.now() + lead_in
         error = None
         try:
             while not self.cancelled and self._next_step(state):
                 self._advance(1.0 / FPS)
                 for _ in range(SETTLE_UPDATES):
                     await app.next_update_async()
+                if state["running"] and state["key"] in UNRECORDED_KEYS:
+                    # 렌더러가 3DGS를 읽는 데는 실제 시간이 걸리므로, 찍지 않는 동안에는 실제 시간보다 빨리 넘기지 않음
+                    await asyncio.sleep(1.0 / FPS)
+                    self._status(state)
+                    continue
                 await self._capture()
                 self._status(state)
         except Exception as exc:  # noqa: BLE001 — 실패해도 찍은 데까지 저장하고 설정을 되돌림
