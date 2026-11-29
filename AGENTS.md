@@ -6,6 +6,9 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 - Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
 - Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
+  The bins are the KLT asset scaled 1.7x in width and length so a boot and a glove fit side by side, and their mesh
+  collides as is (the asset approximates it by its bounding box, which made the hand stop on the rim). The robot
+  puts each object so the middle of its footprint lands on a spot in the bin, turning it so it fits inside the walls.
   Glass is fragile, so it needs a correct collider. Each object is its own 3DGS with its own collider. `Sort` finds a grasp
   on each object's collider of the shown variant (`evova_sim/grasp.py`), so a wrong raw collider gives a wrong grasp.
   It grips the whole cross-section near the top when it fits between the fingers, and otherwise a part of it that the
@@ -25,10 +28,11 @@ the same motion meets the object's surface. Before and After differ only in the 
   with one raw flaw per object. The hand is about 20 cm long along the finger direction, so the sample keeps tall objects
   out of the space the hand and forearm sweep for their neighbors.
   `evova_sim/capture_pile.py` (panel: Sample row) makes `captured_pile` from objects captured one at a time
-  (`Footwear_02.ply`, `Glove_02_winter.ply`, `tea.ply` in `data/robot/raw/`). Each capture has its own units and axes,
+  (`Footwear_02.ply`, `Glove_02_winter.ply`, `tea.ply` in `data/robot/edited/`). Each capture has its own units and axes,
   so it stands each object up, scales its longest side to the real length, places it in the pile, and rotates the
   gaussians' orientation and spherical harmonics with it. These captures are clean, so they are the edited
-  variant; raw will be the same objects with noise added in EVOVA, and until then raw is a copy of edited.
+  variant. Raw is the same originals with noise added in EVOVA, saved under the same names in `data/robot/raw/`;
+  the placement always comes from the clean original, so raw lands exactly on edited. Without them raw is a copy.
   At real size the boot (28 cm) and the lying glove are wider than the gripper opens (7.6 cm), so the grasp search
   takes a part of them (a strip near the boot's collar, an edge of the glove). The alpha collider bridges concave spots
   between sparse points, so with the scene's alpha it is over 1 cm too thick on the boot's thin collar, and the
