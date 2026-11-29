@@ -319,12 +319,14 @@ class Director:
             if controller is None:
                 return True
             speed = controller.speed_kmh
-            if speed > MOVING_KMH:
+            # 조건을 보기 전에 이미 부딪혀 멈췄을 수 있으므로, 목표 속도가 0이면(주행 끝) 움직였던 것으로 봄
+            if speed > MOVING_KMH or controller.target_kmh <= 0.0:
                 state["moved"] = True
             if not state["moved"] or speed > STOPPED_KMH:
                 state["since"] = None
                 return False
-            now = omni.kit.app.get_app().get_time_since_start_s()
+            # 녹화 중에는 실제 시간이 영상보다 느리게 흐르므로 demo_clock으로 셈
+            now = demo_clock.now()
             state["since"] = state["since"] or now
             return now - state["since"] >= seconds
 
