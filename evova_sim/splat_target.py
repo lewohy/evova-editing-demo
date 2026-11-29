@@ -375,7 +375,7 @@ def show(stage, variant):
 # --- 불러오기 ---
 
 
-def _read_ply_vertices(ply_path):
+def read_ply_vertices(ply_path):
     """ply의 정점 속성을 구조체 배열로 읽음 (이진 little endian만 읽음)."""
     with open(ply_path, "rb") as f:
         header = []
@@ -396,7 +396,7 @@ def _read_ply_vertices(ply_path):
         return np.frombuffer(f.read(), dtype=np.dtype(fields), count=count)
 
 
-def _opacity_logits(data):
+def opacity_logits(data):
     """정점 배열의 불투명도를 로짓으로 돌려줌. 대부분의 ply는 로짓(opacity)으로 담지만,
     압축했다 푼 ply 중에는 0~1 값(opacity_linear)으로 담고 양자화 때문에 범위를 조금 벗어나는 것도 있음.
     """
@@ -408,9 +408,9 @@ def _opacity_logits(data):
 
 def read_ply_points(ply_path):
     """3DGS ply의 (위치 N x 3, 불투명도 0~1) 배열. 장면에 불리지 않은 ply를 읽을 때 씀."""
-    data = _read_ply_vertices(ply_path)
+    data = read_ply_vertices(ply_path)
     positions = np.column_stack([data[axis] for axis in "xyz"]).astype(np.float64)
-    opacities = 1.0 / (1.0 + np.exp(-_opacity_logits(data)))
+    opacities = 1.0 / (1.0 + np.exp(-opacity_logits(data)))
     return positions, opacities
 
 
@@ -418,17 +418,17 @@ def convert(ply_path, usdc_path):
     from omni.kit.converter.gsplat import read_ply, write_gaussian_splat_usd
 
     data = read_ply(ply_path)
-    vertices = _read_ply_vertices(ply_path)
+    vertices = read_ply_vertices(ply_path)
     if "opacity" not in vertices.dtype.names:
         # 변환기는 opacity가 없으면 모두 0(반투명)으로 두므로, 0~1 값을 로짓으로 바꿔 넣음
-        data.opacities = _opacity_logits(vertices).astype(np.float32)
+        data.opacities = opacity_logits(vertices).astype(np.float32)
     del vertices
     temp_path = usdc_path[: -len(SPLAT_SUFFIX)] + CONVERTING_SUFFIX
     write_gaussian_splat_usd(data, temp_path, source_file=ply_path, prim_name=SPLAT_PRIM_NAME, up_axis=SPLAT_UP_AXIS)
     os.replace(temp_path, usdc_path)
 
 
-def _run_in_background(work, on_finished):
+def run_in_background(work, on_finished):
     """work()를 스레드에서 돌리고, 끝나면 메인 스레드에서 on_finished(error)를 부름."""
     result = {}
 
@@ -547,4 +547,4 @@ def prepare(stage, project_root, site, variant, name, fallback_alignment, on_sta
         for ply, usdc in missing:
             convert(ply, usdc)
 
-    _run_in_background(convert_all, all_finished)
+    run_in_background(convert_all, all_finished)

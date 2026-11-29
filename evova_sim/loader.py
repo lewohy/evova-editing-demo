@@ -27,6 +27,7 @@ MODULES = (
     "robot_arm",
     "grasp",
     "sample_splat",
+    "capture_pile",
     "robot_scene",
     "gss_client",
     "gss_window",

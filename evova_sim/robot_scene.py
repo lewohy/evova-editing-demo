@@ -16,6 +16,7 @@ Raw 충돌체는 floater와 빈 곳 때문에 여러 물체에서 실패하고, 
 집을 곳 계산과 동작에는 무작위 요소가 없어서, 같은 3DGS와 충돌체면 매번 같은 결과가 나옴.
 물체는 3DGS와 충돌체를 담은 키네마틱 강체이고, 집은 동안 손을 따라 움직임.
 실제 3DGS가 없으면 Sample 줄의 버튼이 샘플 더미를 만듦 (sample_splat).
+따로 찍은 물체 ply로 더미를 만드는 버튼도 있음 (capture_pile).
 
 내릴 때는 손가락과 손바닥 아래로 광선을 쏴서 가장 가까운 충돌체까지 거리를 재고, 멀면 빠르게, 가까우면 천천히 내림.
 """
@@ -30,7 +31,7 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 
-from . import camera_scenarios, grasp, robot_arm, sample_splat, scene_base, splat_collider, splat_target
+from . import camera_scenarios, capture_pile, grasp, robot_arm, sample_splat, scene_base, splat_collider, splat_target
 
 NAME = "robot"
 TITLE = "Robot Scene Demo"
@@ -66,13 +67,14 @@ BINS = {
     "glass": ("Glass", (0.3, 0.45)),
     "can": ("Can", (0.2, -0.45)),
     "plastic": ("Plastic", (0.45, -0.45)),
+    "textile": ("Textile", (0.55, 0.45)),
 }
 BIN_FLOOR_M = 0.02  # 상자 안 바닥 높이
 # 같은 상자에 넣는 물체를 놓는 자리 (상자 가운데 기준 x, y m). 첫 물체는 가운데, 다음부터 양옆 앞뒤에 놓음.
 BIN_SPOTS_M = ((0.0, 0.0), (0.06, -0.08), (-0.06, 0.08), (0.06, 0.08), (-0.06, -0.08))
 # 내려놓을 때 손 방향. 손가락을 상자 폭 방향(X)으로 두어 누운 물체가 상자 길이 방향(Y)으로 놓이게 함.
 PUT_DOWN_YAWS_DEG = (90.0, -90.0)
-CATEGORY_ORDER = ("glass", "can", "plastic")  # 유리부터 골라냄
+CATEGORY_ORDER = ("glass", "can", "plastic", "textile")  # 유리부터 골라냄
 
 # 내리기 (m, 초)
 SETTLE_S = 0.3  # 이동이 끝나고 팔이 멈출 때까지 기다림
@@ -479,6 +481,7 @@ class Controls:
         with ui.HStack(height=26, spacing=6):
             ui.Label("Sample", width=70)
             panel.lock(ui.Button(f"Make sample 3DGS ({sample_splat.LABEL})", clicked_fn=self.on_make_sample))
+            panel.lock(ui.Button(f"Make {capture_pile.LABEL}", clicked_fn=self.on_make_captured))
 
         # 카메라 시나리오에서 이름으로 부르는 함수들
         self.scripts = {"robot_sort": self.on_sort, "robot_home": self.on_home}
@@ -898,6 +901,34 @@ class Controls:
             return
         self.panel.on_refresh()
         self.panel.status("splat", f"3DGS: wrote {written} sample pile(s) (select {sample_splat.NAME} and Load)")
+
+    def on_make_captured(self):
+        root = self.panel.project_root
+        if capture_pile.exists(root, SITE):
+            self.panel.status("splat", f"3DGS: {capture_pile.NAME} already exists in raw/ and edited/")
+            return
+        if not capture_pile.sources_ready(root, SITE):
+            names = ", ".join(f"{obj.source}.ply" for obj in capture_pile.OBJECTS)
+            self.panel.status("splat", f"3DGS: put {names} in raw/ first")
+            return
+        # 물체마다 수십만 개 가우시안을 옮기므로 몇 초 걸림. 그동안 창이 멈추지 않게 스레드에서 돌림.
+        result = {}
+        self.panel.status("splat", f"3DGS: making {capture_pile.NAME}...")
+
+        def work():
+            result["written"], result["too_wide"] = capture_pile.generate(root, SITE)
+
+        def finished(error):
+            if error is not None:
+                self.panel.status("splat", f"3DGS: making {capture_pile.NAME} failed ({error})")
+                return
+            self.panel.on_refresh()
+            note = f"; too wide to grasp: {', '.join(result['too_wide'])}" if result["too_wide"] else ""
+            self.panel.status(
+                "splat", f"3DGS: wrote {result['written']} pile(s) (select {capture_pile.NAME} and Load){note}"
+            )
+
+        splat_target.run_in_background(work, finished)
 
     def on_home(self):
         if not self._ready():
