@@ -59,21 +59,29 @@ GROUND_COLOR = (0.05, 0.055, 0.065)
 LIGHT_EXPOSURE = -2.0
 SUN_INTENSITY = 300.0
 
-# 분류함: 분류 → (이름, 월드 위치 x, y). 상자는 길이 방향(30cm)이 Y축임.
+# 분류함: 분류 → (이름, 월드 위치 x, y). 상자는 길이 방향이 Y축임.
 BINS_PATH = "/World/Bins"
 BIN_ASSET = "/Isaac/Props/KLT_Bin/small_KLT_visual_collision.usd"
 BIN_HALF_HEIGHT_M = 0.073  # 에셋 원점이 상자 가운데라 이만큼 올려 바닥에 둠
+# 에셋 상자(20 x 30cm)는 부츠와 장갑(26~28cm)을 나란히 넣기에 작아서 가로세로만 키움 (높이 15cm는 그대로)
+BIN_SCALE = 1.7
 BINS = {
-    "glass": ("Glass", (0.3, 0.45)),
-    "can": ("Can", (0.2, -0.45)),
-    "plastic": ("Plastic", (0.45, -0.45)),
-    "textile": ("Textile", (0.55, 0.45)),
+    "glass": ("Glass", (0.13, 0.52)),
+    "can": ("Can", (0.13, -0.52)),
+    "plastic": ("Plastic", (0.48, -0.52)),
+    "textile": ("Textile", (0.48, 0.52)),
 }
 BIN_FLOOR_M = 0.02  # 상자 안 바닥 높이
-# 같은 상자에 넣는 물체를 놓는 자리 (상자 가운데 기준 x, y m). 첫 물체는 가운데, 다음부터 양옆 앞뒤에 놓음.
-BIN_SPOTS_M = ((0.0, 0.0), (0.06, -0.08), (-0.06, 0.08), (0.06, 0.08), (-0.06, -0.08))
-# 내려놓을 때 손 방향. 손가락을 상자 폭 방향(X)으로 두어 누운 물체가 상자 길이 방향(Y)으로 놓이게 함.
-PUT_DOWN_YAWS_DEG = (90.0, -90.0)
+# 상자 안쪽 반폭 (x, y m). 에셋 안쪽(약 17 x 27cm)에 BIN_SCALE을 곱함.
+BIN_INNER_HALF_M = (0.087 * BIN_SCALE, 0.136 * BIN_SCALE)
+# 같은 상자에 넣는 물체의 가운데 자리 (상자 가운데 기준 x, y m).
+# 긴 물체가 길이 방향(Y)으로 나란히 눕도록 폭 방향으로 벌림.
+BIN_SPOTS_M = ((-0.08, 0.0), (0.08, 0.0), (0.0, 0.0), (-0.08, 0.12), (0.08, -0.12))
+# 내려놓을 때 손 방향 후보. 물체가 상자 안쪽을 가장 덜 넘고, 그다음 폭 방향(X)으로 가장 좁게 놓이는 방향을 고름.
+# 폭이 1cm 안으로 같으면 앞의 것을 씀.
+# 앞의 두 방향은 손가락을 상자 폭 방향(X)으로 두어 손가락 사이에 쥔 긴 물체가 길이 방향(Y)으로 놓이게 함.
+PUT_DOWN_YAWS_DEG = (90.0, -90.0, *(float(y) for y in range(-165, 180, 15) if abs(y) != 90))
+FIT_STEP_M = 0.01
 CATEGORY_ORDER = ("glass", "can", "plastic", "textile")  # 유리부터 골라냄
 
 # 내리기 (m, 초)
@@ -101,6 +109,7 @@ RAY_LENGTH_M = 1.0
 HOME_S = 2.0
 IK_STEP_ITERATIONS = 10
 MAX_IK_ERROR_M = 0.01
+MAX_IK_ROTATION_ERROR_DEG = 3.0  # 손 방향이 이보다 덜 돌면 닿지 않는 것으로 봄
 
 # 옮기기 (월드 높이 m, 초)
 TRAVEL_Z_M = 0.4  # 물체 사이와 상자로 옮길 때 손끝 높이 (든 물체가 상자 벽 위로 지나감)
@@ -222,7 +231,14 @@ def build_bins(stage):
         prim = UsdGeom.Xform.Define(stage, f"{BINS_PATH}/{label}").GetPrim()
         prim.GetReferences().AddReference(asset_url(BIN_ASSET))
         UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(x, y, BIN_HALF_HEIGHT_M))
+        UsdGeom.XformCommonAPI(prim).SetScale(Gf.Vec3f(BIN_SCALE, BIN_SCALE, 1.0))
         prim.SetCustomDataByKey("evova:category", category)
+        # 에셋의 상자 메시는 충돌 근사가 감싸는 직육면체(boundingCube)라 속이 꽉 찬 덩어리로 부딪힘.
+        # 그러면 납작한 물체를 내려놓는 손가락이 상자 윗면에 걸리므로, 메시 모양 그대로 부딪히게 함.
+        # 상자는 움직이지 않아서 삼각형 메시 그대로 써도 됨.
+        for part in Usd.PrimRange(prim):
+            if part.HasAPI(UsdPhysics.MeshCollisionAPI):
+                UsdPhysics.MeshCollisionAPI(part).GetApproximationAttr().Set(UsdPhysics.Tokens.none)
 
 
 def build(stage, project_root):
@@ -309,6 +325,24 @@ def object_view(stage, splat_paths, indices):
 def _smoothstep(t):
     t = min(max(t, 0.0), 1.0)
     return t * t * (3 - 2 * t)
+
+
+def _footprint(rel, turn_deg):
+    """집은 점 기준 물체 점들(N x 2)을 손과 함께 turn_deg 돌렸을 때 범위의 (가운데, 반폭)."""
+    a = math.radians(turn_deg)
+    rotation = np.array(((math.cos(a), -math.sin(a)), (math.sin(a), math.cos(a))))
+    turned = rel @ rotation.T
+    lo, hi = turned.min(axis=0), turned.max(axis=0)
+    return (lo + hi) / 2, (hi - lo) / 2
+
+
+def _fit_key(half):
+    """내려놓을 방향의 우선순위: 상자 안쪽을 넘는 길이, 그다음 폭 방향(X) 반폭 (1cm 단위).
+
+    폭 방향으로 좁게 놓아야 같은 상자의 다른 물체와 나란히 들어감.
+    """
+    overflow = float(np.maximum(np.asarray(half) - BIN_INNER_HALF_M, 0.0).sum())
+    return overflow, round(float(half[0]) / FIT_STEP_M)
 
 
 def hand_rotation(yaw_deg):
@@ -718,7 +752,7 @@ class Controls:
             truth = self._truth_points(pile_name, path, info)
             spot = spots.get(info["category"], 0)
             spots[info["category"]] = spot + 1
-            motions = self._plan_object(path, info, plan, truth, floor_z, spot)
+            motions = self._plan_object(path, info, plan, truth, floor_z, spot, points)
             if motions is None:
                 return None
             self.motions.extend(motions)
@@ -730,14 +764,24 @@ class Controls:
     def _reachable_yaw(points, yaws, q):
         """points(로봇 바닥 기준)를 차례로 손이 닿는 첫 손 방향. 모두 안 되면 None."""
         for yaw in yaws:
-            q_next = q
-            for point in points:
-                q_next, error = robot_arm.ik(point, hand_rotation(yaw), q_next)
-                if error > MAX_IK_ERROR_M:
-                    break
-            else:
+            if Controls._reach(points, yaw, q) is not None:
                 return yaw
         return None
+
+    @staticmethod
+    def _reach(points, yaw, q):
+        """q에서 출발해 points(로봇 바닥 기준)를 차례로 yaw 방향으로 닿은 뒤의 관절 각도. 닿지 않으면 None.
+
+        IK는 위치 오차만 돌려주고, 손목 관절 한계에 걸리면 위치는 맞아도 손이 덜 돌아감. 그래서 방향도 따로 봄.
+        """
+        rotation = hand_rotation(yaw)
+        for point in points:
+            q, error = robot_arm.ik(point, rotation, q)
+            reached = robot_arm.fk(q)[:3, :3]
+            turn = math.degrees(math.acos(min(max((np.trace(reached.T @ rotation) - 1.0) / 2.0, -1.0), 1.0)))
+            if error > MAX_IK_ERROR_M or turn > MAX_IK_ROTATION_ERROR_DEG:
+                return None
+        return q
 
     def _skip(self, info, kind, text):
         """집으러 가지 않는 물체의 결과를 차례가 오면 남기는 동작."""
@@ -748,11 +792,12 @@ class Controls:
 
         return _Do(record, RELEASE_WAIT_S)
 
-    def _plan_object(self, path, info, plan, truth, floor_z, spot):
+    def _plan_object(self, path, info, plan, truth, floor_z, spot, points):
         """물체 하나를 plan(충돌체로 정한 집을 곳)대로 집어 상자에 넣는 동작 목록. 손이 닿지 않으면 알리고 None.
 
         truth는 실제 물체 표면 점 (edited). 손가락을 닫은 뒤 그 표면에서 손가락이 멈춰야 할 폭과 비교함.
         없으면 충돌체가 맞다고 보고 plan의 폭과 비교함.
+        points는 충돌체 표면 점이고, 상자 안에서 물체가 차지할 자리를 잴 때 씀.
         """
         label = info.get("label", info["name"])
         grasp_world = Gf.Vec3d(*plan.position)
@@ -762,19 +807,45 @@ class Controls:
         grasp_base = self.arm.to_base(grasp_world)
         above = grasp_base + (0.0, 0.0, max(PICK_ABOVE_M, TRAVEL_Z_M - grasp_world[2]))
         bin_label, (bx, by) = BINS[info["category"]]
-        dx, dy = BIN_SPOTS_M[spot % len(BIN_SPOTS_M)]
-        bin_spot = Gf.Vec3d(bx + dx, by + dy, 0.0)
-        # 상자 바닥 위에 물체 바닥이 오도록 놓음 (더미의 물체는 모두 바닥에 놓여 있었음)
-        bin_above = self.arm.to_base(bin_spot + Gf.Vec3d(0.0, 0.0, TRAVEL_Z_M))
-        put_down = self.arm.to_base(
-            bin_spot + Gf.Vec3d(0.0, 0.0, BIN_FLOOR_M + DROP_CLEARANCE_M + (grasp_world[2] - floor_z))
-        )
+        spot_xy = np.array(BIN_SPOTS_M[spot % len(BIN_SPOTS_M)])
+        drop_z = BIN_FLOOR_M + DROP_CLEARANCE_M + (grasp_world[2] - floor_z)
+        # 물체가 상자 안에서 차지할 자리: 집은 점 기준 물체 점들을 손이 돈 만큼 돌린 범위.
+        # 긴 쪽이 상자 길이 방향(Y)으로 가는 손 방향을 먼저 보고, 범위 가운데가 상자 안 자리에 오도록 놓음.
+        rel = points[:, :2] - (grasp_world[0], grasp_world[1])
+        candidates = sorted(PUT_DOWN_YAWS_DEG, key=lambda y: _fit_key(_footprint(rel, y - yaw)[1]))
+
+        def bin_targets(grasp_xy):
+            spot_world = Gf.Vec3d(bx + grasp_xy[0], by + grasp_xy[1], 0.0)
+            return (
+                self.arm.to_base(spot_world + Gf.Vec3d(0.0, 0.0, TRAVEL_Z_M)),
+                self.arm.to_base(spot_world + Gf.Vec3d(0.0, 0.0, drop_z)),
+            )
+
         # 손가락은 양쪽이 같아서 180도 돌린 방향으로 잡아도 같음.
-        # 집을 때와 내려놓을 때 각각 손목이 회전 한도를 넘지 않는 방향을 고르고, 집는 방향은 덜 돌아가는 쪽을 먼저 봄.
-        bin_yaw = self._reachable_yaw((bin_above, put_down), PUT_DOWN_YAWS_DEG, robot_arm.HOME)
+        # 집는 방향은 내려놓을 방향에서 덜 돌아가는 쪽을 먼저 봄.
+        # 내려놓을 방향마다, 물체가 벽 안에 들도록 자리를 안쪽으로 당기고 범위 가운데가 그 자리에 오게 옮긴 곳에
+        # 손이 닿는지 봄. 어느 방향도 안 되면 집은 점을 처음 자리에 놓는 첫 방향을 씀.
         flipped = yaw - 180.0 if yaw > 0 else yaw + 180.0
-        yaws = sorted((yaw, flipped), key=lambda y: abs(y - (bin_yaw or 0.0)))
-        yaw = self._reachable_yaw((above, grasp_base), yaws, self.arm.command)
+        chosen = None
+        for bin_yaw in candidates:
+            pick = self._reachable_yaw(
+                (above, grasp_base), sorted((yaw, flipped), key=lambda y: abs(y - bin_yaw)), self.arm.command
+            )
+            if pick is None:
+                break
+            center, half = _footprint(rel, bin_yaw - pick)
+            room = np.maximum(np.array(BIN_INNER_HALF_M) - half, 0.0)
+            targets = bin_targets(np.clip(spot_xy, -room, room) - center)
+            # 팔은 물체를 집은 자세에서 출발해 상자로 가므로, 그 자세에서 이어서 손목이 돌 수 있는지 봄
+            q_pick = self._reach((above, grasp_base), pick, self.arm.command)
+            if self._reach((above, *targets), bin_yaw, q_pick) is not None:
+                chosen = (pick, bin_yaw, targets)
+                break
+        if chosen is None:
+            bin_yaw = self._reachable_yaw(bin_targets(spot_xy), candidates, robot_arm.HOME)
+            yaws = sorted((yaw, flipped), key=lambda y: abs(y - (bin_yaw or 0.0)))
+            chosen = (self._reachable_yaw((above, grasp_base), yaws, self.arm.command), bin_yaw, bin_targets(spot_xy))
+        yaw, bin_yaw, (bin_above, put_down) = chosen
         if None in (yaw, bin_yaw):
             self.say(f"the {label} or its bin is out of reach")
             return None
@@ -908,7 +979,9 @@ class Controls:
         root = self.panel.project_root
         if not capture_pile.exists(root, SITE) and not capture_pile.sources_ready(root, SITE):
             names = ", ".join(f"{obj.source}.ply" for obj in capture_pile.OBJECTS)
-            self.panel.status("splat", f"3DGS: put {names} in raw/ first")
+            self.panel.status(
+                "splat", f"3DGS: put {names} in edited/ first (noisy copies with the same names go in raw/)"
+            )
             return
         # 물체마다 수십만 개 가우시안을 옮기므로 몇 초 걸림. 그동안 창이 멈추지 않게 스레드에서 돌림.
         result = {}
