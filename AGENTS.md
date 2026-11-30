@@ -4,7 +4,10 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 (phantom hits from floaters, pass-through from holes), and that after cleaning the `.ply` in EVOVA and regenerating the collider,
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
-- Drive scene: on a plain scripted road, a vehicle drives in the left lane past a 3DGS car parked in the right lane.
+- Drive scene: on a scripted two-lane road, a vehicle drives in the left lane past a 3DGS car parked in the right lane.
+  The road's look (`evova_sim/road.py`: asphalt, curbs, brick sidewalks, grass, street lamps, an HDRI sky and a weak
+  sun) is visual only and uses Isaac Sim asset-server materials, so building the scene needs the network. A strong
+  distant light washes out the ground textures, so the scene has no default light.
   The raw car has floaters that reach into the left lane, so its collider stops the vehicle; with the edited collider the
   vehicle passes and brakes a few meters after the car (`drive_scene.DRIVE_PASS_END_M`). To keep the run short, the
   vehicle starts already moving at 50 km/h and speeds up to the panel speed (80 km/h) in a fixed gear

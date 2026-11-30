@@ -23,6 +23,7 @@ MODULES = (
     "camera_editor",
     "vehicle_look",
     "scene_base",
+    "road",
     "drive_scene",
     "robot_arm",
     "grasp",

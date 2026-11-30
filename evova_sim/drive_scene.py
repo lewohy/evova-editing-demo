@@ -3,7 +3,7 @@
 3DGS 차의 충돌체가 잡티 때문에 왼쪽 차선까지 들어오면 우리 차가 부딪힘. 부딪히지 않으면 지나간 뒤 멈춤.
 
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-도로는 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
+도로와 주변(evova_sim/road.py)은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
 우리 차는 Vehicle Wizard로 만든 것을 scenes/drive_vehicle.usda에 두고 복사함.
 Controls는 제어판의 주행 줄(속도, Start, Stop)과 주행 컨트롤러를 맡음.
 """
@@ -15,7 +15,7 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Usd, UsdGeom
 
-from . import camera_scenarios, demo_clock, scene_base, splat_target, vehicle_drive
+from . import camera_scenarios, demo_clock, road, scene_base, splat_target, vehicle_drive
 
 NAME = "drive"
 TITLE = "Drive Scene Demo"
@@ -30,20 +30,6 @@ SITE = splat_target.Site(
     marker_size=(5.0, 2.0, 1.5),
     object_length_m=5.0,
 )
-
-# 도로
-ROAD_PATH = "/World/Road"
-ROAD_LENGTH = 200.0
-ROAD_WIDTH = 8.0
-GRASS_WIDTH = 20.0
-LINE_WIDTH = 0.15
-LINE_THICKNESS = 0.002
-DASH_LENGTH = 3.0
-DASH_GAP = 3.0
-ASPHALT_COLOR = (0.15, 0.15, 0.15)
-GRASS_COLOR = (0.2, 0.4, 0.15)
-EDGE_LINE_COLOR = (0.9, 0.9, 0.9)
-CENTER_LINE_COLOR = (0.95, 0.8, 0.1)
 
 # 물리 (PhysX Vehicle은 스텝이 잘아야 바퀴가 안정적임)
 PHYSICS_STEPS_PER_SECOND = 120
@@ -114,44 +100,6 @@ RECORD_STEPS = (
 # --- 장면 만들기 ---
 
 
-def _box(stage, path, size, pos, color):
-    cube = UsdGeom.Cube.Define(stage, path)
-    cube.CreateSizeAttr(1.0)
-    xf = UsdGeom.XformCommonAPI(cube)
-    xf.SetTranslate(Gf.Vec3d(*pos))
-    xf.SetScale(Gf.Vec3f(*size))
-    cube.CreateDisplayColorAttr([Gf.Vec3f(*color)])
-    return cube
-
-
-def build_road(stage):
-    UsdGeom.Xform.Define(stage, ROAD_PATH)
-    _box(stage, f"{ROAD_PATH}/Asphalt", (ROAD_LENGTH, ROAD_WIDTH, 0.1), (0, 0, -0.05), ASPHALT_COLOR)
-    for side, sign in (("L", 1), ("R", -1)):
-        grass_y = sign * (ROAD_WIDTH / 2 + GRASS_WIDTH / 2)
-        _box(stage, f"{ROAD_PATH}/Grass{side}", (ROAD_LENGTH, GRASS_WIDTH, 0.1), (0, grass_y, -0.06), GRASS_COLOR)
-        line_y = sign * (ROAD_WIDTH / 2 - 0.3)
-        _box(
-            stage,
-            f"{ROAD_PATH}/EdgeLine{side}",
-            (ROAD_LENGTH, LINE_WIDTH, LINE_THICKNESS),
-            (0, line_y, LINE_THICKNESS / 2),
-            EDGE_LINE_COLOR,
-        )
-    x = -ROAD_LENGTH / 2 + DASH_LENGTH / 2
-    i = 0
-    while x < ROAD_LENGTH / 2:
-        _box(
-            stage,
-            f"{ROAD_PATH}/CenterLine_{i}",
-            (DASH_LENGTH, LINE_WIDTH, LINE_THICKNESS),
-            (x, 0, LINE_THICKNESS / 2),
-            CENTER_LINE_COLOR,
-        )
-        x += DASH_LENGTH + DASH_GAP
-        i += 1
-
-
 def build_physics_scene(stage):
     prim = scene_base.add_physics_scene(stage)
     PhysxSchema.PhysxSceneAPI.Apply(prim).CreateTimeStepsPerSecondAttr(PHYSICS_STEPS_PER_SECOND)
@@ -167,11 +115,9 @@ def build(stage, project_root, keep=()):
     keep의 prim은 남김 (scene_base.clear_stage).
     """
     scene_base.clear_stage(stage, keep)
-    scene_base.add_default_light(stage)
-    scene_base.add_sun(stage)
     build_physics_scene(stage)
     scene_base.add_ground(stage, visible=False)
-    build_road(stage)
+    road.build(stage)
     scene_base.copy_template(stage, project_root, VEHICLE_TEMPLATE, VEHICLE_PRIMS)
     # 우리 차는 출발 위치에 둠
     vehicle = stage.GetPrimAtPath(vehicle_drive.find_vehicle_path(stage))
