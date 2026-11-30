@@ -88,15 +88,15 @@
         },
         "smooth": 0.35,
         "until": {
-          "near_slot": 25.0
+          "near_slot": 30.0
         }
       },
       {
         "type": "move",
         "pose": {
           "frame": "slot",
-          "eye": [1.5, 9.5, 4.5],
-          "target": [1.5, -1.0, 0.8]
+          "eye": [12.0, 6.5, 4.0],
+          "target": [2.5, -2.0, 0.8]
         },
         "seconds": 1.0
       },
@@ -109,10 +109,10 @@
       {
         "type": "orbit",
         "frame": "slot",
-        "center": [1.5, -1.0, 0.8],
-        "degrees": 60.0,
+        "center": [2.5, -2.0, 0.8],
+        "degrees": 100.0,
         "axis": "x",
-        "seconds": 5.0
+        "seconds": 6.0
       }
     ]
   }
