@@ -86,9 +86,16 @@ CAMERA = camera_scenarios.ScenarioSet(
                     "smooth": 0.35,
                     "until": {"near_slot": 25.0},
                 },
-                _move("slot", (-0.5, 9.5, 4.5), (1.5, -1.0, 0.8), 1.0),
+                _move("slot", (1.5, 9.5, 4.5), (1.5, -1.0, 0.8), 1.0),
                 {"type": "wait", "until": {"vehicle_stopped": 1.0}},
-                {"type": "orbit", "frame": "slot", "center": [4.0, 0.0, 0.7], "degrees": 35.0, "seconds": 5.0},
+                {
+                    "type": "orbit",
+                    "frame": "slot",
+                    "center": [1.5, -1.0, 0.8],
+                    "degrees": 60.0,
+                    "seconds": 5.0,
+                    "axis": "x",
+                },
             ]
         },
     },

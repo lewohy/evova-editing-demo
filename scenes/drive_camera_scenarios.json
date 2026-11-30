@@ -95,7 +95,7 @@
         "type": "move",
         "pose": {
           "frame": "slot",
-          "eye": [-0.5, 9.5, 4.5],
+          "eye": [1.5, 9.5, 4.5],
           "target": [1.5, -1.0, 0.8]
         },
         "seconds": 1.0
@@ -109,8 +109,9 @@
       {
         "type": "orbit",
         "frame": "slot",
-        "center": [4.0, 0.0, 0.7],
-        "degrees": 35.0,
+        "center": [1.5, -1.0, 0.8],
+        "degrees": 60.0,
+        "axis": "x",
         "seconds": 5.0
       }
     ]
