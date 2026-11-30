@@ -4,7 +4,13 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 (phantom hits from floaters, pass-through from holes), and that after cleaning the `.ply` in EVOVA and regenerating the collider,
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
-- Drive scene: on a plain scripted road, drive a vehicle into a 3DGS object (for example a parked car).
+- Drive scene: on a plain scripted road, a vehicle drives in the left lane past a 3DGS car parked in the right lane.
+  The raw car has floaters that reach into the left lane, so its collider stops the vehicle; with the edited collider the
+  vehicle passes and brakes a few meters after the car (`drive_scene.DRIVE_PASS_END_M`). To keep the run short, the
+  vehicle starts already moving at 50 km/h and speeds up to the panel speed (80 km/h) in a fixed gear
+  (`vehicle_drive.DRIVE_GEAR`): the automatic gearbox starts in first gear and takes 2 s per shift.
+  Isaac Sim applies `timeline.stop()` on the next update and then restores the stage values from before Play, so the
+  start state (position, velocity, gear) is written after that update.
 - Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
   The bins are the KLT asset scaled 1.7x in width and length so a boot and a glove fit side by side, and their mesh
   collides as is (the asset approximates it by its bounding box, which made the hand stop on the rim). The robot
