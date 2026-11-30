@@ -105,6 +105,47 @@ the same motion meets the object's surface. Before and After differ only in the 
 - Heavy data (3DGS scenes, collision meshes) goes in separate binary files (`.usdz`, `.usdc`) that scene files reference.
   Keep it out of `.usda` scene files.
 
+## Replacing a raw or edited 3DGS
+
+General rules for both scenes:
+
+- A `.ply` is converted to `<name>_splat.usdc` only when that file is missing (`splat_target.prepare`). A new `.ply` saved
+  under an old name keeps showing the old 3DGS until its `_splat.usdc` is deleted.
+- Delete or overwrite these files only while another scene is open (`EVOVA > Drive Scene Demo` or `Robot Scene Demo`
+  for the other scene), then open the scene again. Isaac Sim can crash when the open stage reloads a rewritten file.
+- Collider files (`<name>_splat_collider_<digest>.usdc`) need no cleanup: the digest comes from the collider mesh,
+  so a new 3DGS gets a new file on the next Build. Old ones are only leftovers and can be deleted.
+- After replacing, Load the variant and Build. Save the scene (`scenes/<scene>.usda`) only to keep a newly chosen file
+  name, because the scene stores the loaded name of each variant.
+
+Drive scene (one `.ply` per variant in `data/drive/raw/` or `data/drive/edited/`):
+
+- Replace raw only: put the noisy `.ply` in `data/drive/raw/`. Under a new name, copy the clean file's `.align.json`
+  to `<new name>.align.json` (without one, the position and scale are estimated from the gaussians, and floaters move
+  the estimate, so raw no longer lands on edited). Under the same name, delete its `_splat.usdc` instead. Choose it in
+  the raw dropdown and Load.
+- Replace edited only: the same steps in `data/drive/edited/`. The edited file must stay at the same position as raw,
+  so give it the raw file's `.align.json` (the alignment of the uncleaned capture it came from).
+
+Robot scene (`captured_pile`, one folder per variant, `data/robot/<variant>/captured_pile/`):
+
+- The pile's objects (`boot.ply`, `glove.ply`, `tea_bottle.ply`) are already placed in pile coordinates.
+  Make captured pile places them from the captures in `data/robot/edited/` (`Footwear_02.ply`, `Glove_02_winter.ply`,
+  `tea.ply`), always using the clean edited capture for the placement. It writes only a variant folder that does not
+  exist yet; for an existing folder it rewrites `pile.json` and leaves the `.ply` files alone.
+- Replace raw only, from a `.ply` in pile coordinates (for example noise added in EVOVA to
+  `edited/captured_pile/boot.ply`): overwrite `raw/captured_pile/<object>.ply` and delete `<object>_splat.usdc` next to it.
+- Replace raw only, from a noisy capture in the capture's own coordinates (noise added to `Footwear_02.ply`): save it
+  under the capture's name in `data/robot/raw/`, delete the folder `data/robot/raw/captured_pile/`, and press
+  Make captured pile. Only raw is written, placed the same as edited.
+- Replace edited only, in pile coordinates: overwrite `edited/captured_pile/<object>.ply` and delete its `_splat.usdc`.
+  It must stay at the same place as raw. The edited `.ply` is also the real surface that Sort's grip check compares
+  against, so a new edited file changes what counts as a correct grip.
+- Replace a clean capture in `data/robot/edited/`: its placement can change, so both variants must be made again.
+  Delete both `captured_pile` folders and press Make captured pile. Raw is then made from the noisy captures in
+  `data/robot/raw/`, or copied from edited when they are missing, so first move raw `.ply` files that exist only in
+  `raw/captured_pile/` out of the way and put them back after (delete their `_splat.usdc` again).
+
 ## Two Python runtimes
 
 - `isaac/` code runs on Isaac Sim's bundled Python 3.12. `omni.*` and `pxr` come from Isaac Sim, not from uv.
@@ -124,6 +165,8 @@ the same motion meets the object's surface. Before and After differ only in the 
 - `.vscode/settings.json` lists Isaac Sim module paths under `python.analysis.extraPaths` as `${workspaceFolder}/isaac-sim/...`.
   After an Isaac Sim upgrade, copy the list again from the install's `.vscode/settings.json`, because extension versions change.
 - The work PC has 8 GB VRAM, below the 10 GB minimum. Keep scenes small; final recording should use a bigger GPU.
+  In the robot scene with both raw and edited `captured_pile` loaded (about 6.9 GB), a 1080p recording drew no gaussians
+  for the large raw objects (boot, glove). With only one variant loaded (about 5.3 GB) it drew them all.
 - With a large 3DGS in the stage (the drive scene's car), any structural change (defining, activating or referencing a
   prim, anywhere in the stage) stalls the next frame for about 0.5 s; attribute changes do not. Keep such changes to
   few frames, and have animations limit how much time one frame may advance (as `collider_animation.MAX_FRAME_S` does).
