@@ -75,7 +75,9 @@ the same motion meets the object's surface. Before and After differ only in the 
   buttons with their camera scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`.
   Frames are not recorded while a Load button runs, so the video starts on the loaded 3DGS. It is not real time: each
   frame moves the timeline (with auto update off, so physics steps follow it) and `demo_clock` forward by 1/30 s, then
-  hands the rendered viewport to the encoder. A slow GPU only makes recording take longer (about 0.2 s per 1080p frame
+  hands the whole Isaac Sim window (viewport, panels and other windows) to the encoder, at the window's size; for a
+  1080p video, make the window full screen (F11) and arrange the windows first. Viewport guides and the HUD are hidden
+  while recording. A slow GPU only makes recording take longer (about 0.2 s per 1080p frame
   on the 8 GB work PC). Anything timed while the timeline is stopped (animations, camera moves, waits) must read
   `demo_clock.now()`, not `time.time()`, or it plays at the wrong speed in recordings.
 - `exts/evova.demo/`: thin Isaac Sim extension. On startup it opens `scenes/drive.usda` (if no scene is open) and shows its panel.

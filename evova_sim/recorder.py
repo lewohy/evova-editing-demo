@@ -1,6 +1,10 @@
 """Record 버튼: 장면의 시연 순서를 프레임마다 렌더링해서 MP4로 저장함.
 
-실시간 화면 녹화가 아님. 프레임마다 시간을 1/FPS만큼 넘기고, 렌더링이 끝나면 뷰포트 화면을 받아 인코더에 넘김.
+실시간 화면 녹화가 아님.
+프레임마다 시간을 1/FPS만큼 넘기고, 렌더링이 끝나면 Isaac Sim 창 전체 화면을 받아 인코더에 넘김.
+제어판 등 UI도 같이 찍힘.
+영상 크기는 창 크기를 따르므로 1080p로 찍으려면 창을 전체 화면(F11)으로 둠.
+마우스 커서는 찍히지 않음.
 GPU가 느리면 녹화가 오래 걸릴 뿐이고, 영상은 끊기지 않고 원래 속도로 나옴.
 - 타임라인은 자동 진행을 끄고 프레임마다 시간을 넘김. 물리는 타임라인 시간을 따라 그만큼 스텝이 돎.
   (1/120초 스텝이면 프레임마다 4번)
@@ -22,13 +26,13 @@ import carb.settings
 import numpy as np
 import omni.kit.actions.core
 import omni.kit.app
+import omni.kit.renderer.capture
 import omni.timeline
-from omni.kit.viewport.utility import capture_viewport_to_buffer, get_active_viewport
+from omni.kit.viewport.utility import get_active_viewport
 
 from . import demo_clock
 
 FPS = 30
-RESOLUTION = (1920, 1080)
 # 시간을 넘긴 뒤 화면을 받기 전에 기다리는 업데이트 수. 실시간 RTX의 시간 누적(노이즈 제거 등)이 자리 잡게 함.
 SETTLE_UPDATES = 4
 LEAD_IN_S = 1.0  # 첫 버튼을 누르기 전에 찍는 시간
@@ -39,8 +43,22 @@ RECORDINGS_DIR = os.path.join("data", "recordings")
 ENCODER_EXTENSION = "omni.videoencoding"
 # 녹화 중에는 비동기 렌더링을 꺼야 받은 화면이 넘긴 시간의 화면과 맞음 (Movie Capture와 같은 설정)
 ASYNC_RENDERING_SETTINGS = ("/app/asyncRendering", "/app/asyncRenderingLowLatency")
-# 녹화 중에 숨길 뷰포트 표시 (격자, 축, 조명과 카메라 아이콘, 선택 윤곽)
-HIDDEN_GUIDES = ("guide/selection", "guide/grid", "guide/axis", "scene/lights", "scene/audio", "scene/cameras")
+# 녹화 중에 숨길 뷰포트 표시 (격자, 축, 조명과 카메라 아이콘, 선택 윤곽, FPS와 메모리 같은 HUD)
+HIDDEN_GUIDES = (
+    "guide/selection",
+    "guide/grid",
+    "guide/axis",
+    "scene/lights",
+    "scene/audio",
+    "scene/cameras",
+    "hud/renderFPS",
+    "hud/renderResolution",
+    "hud/renderProgress",
+    "hud/cameraSpeed",
+    "hud/deviceMemory",
+    "hud/processMemory",
+)
+CAPTURE_MAX_UPDATES = 10  # 창 화면을 요청한 뒤 이만큼 업데이트가 지나도 오지 않으면 실패로 봄
 MP4_UNKNOWN_DURATION = 0xFFFFFFFF  # 인코더가 프레임 수를 모를 때 남기는 길이 값
 MP4_HEADER_READ_BYTES = 64 * 1024  # moov는 파일 앞쪽 1KB 안에 있음
 
@@ -61,7 +79,7 @@ def _visibility_action():
 
 
 def _bytes_of(capsule, size):
-    """뷰포트 캡처 콜백이 주는 PyCapsule 버퍼를 numpy 배열로 복사함."""
+    """화면 캡처 콜백이 주는 PyCapsule 버퍼를 numpy 배열로 복사함."""
     get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
     get_pointer.restype = ctypes.POINTER(ctypes.c_byte * size)
     get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
@@ -159,9 +177,6 @@ class Recorder:
     def _prepare_viewport(self):
         self.viewport = get_active_viewport()
         settings = carb.settings.get_settings()
-        resolution = tuple(self.viewport.resolution)
-        self._restore.append(lambda: setattr(self.viewport, "resolution", resolution))
-        self.viewport.resolution = RESOLUTION
         for key in ASYNC_RENDERING_SETTINGS:
             value = settings.get(key)
             if value:
@@ -197,11 +212,22 @@ class Recorder:
         def on_capture(capsule, size, width, height, _format):
             frame["data"], frame["size"] = _bytes_of(capsule, size), (width, height)
 
-        await capture_viewport_to_buffer(self.viewport, on_capture).wait_for_result(completion_frames=0)
-        if "data" not in frame:
-            raise RuntimeError("Viewport capture returned no image")
-        width, height = frame["size"]
-        if not self.encoder.encode_next_frame_from_buffer(frame["data"], width, height):
+        omni.kit.renderer.capture.acquire_renderer_capture_interface().capture_next_frame_swapchain_callback(on_capture)
+        app = omni.kit.app.get_app()
+        for _ in range(CAPTURE_MAX_UPDATES):
+            await app.next_update_async()
+            if "data" in frame:
+                break
+        else:
+            raise RuntimeError("Window capture returned no image")
+        data, (width, height) = frame["data"], frame["size"]
+        # H.264는 가로세로가 짝수여야 하므로 홀수면 오른쪽 끝 열이나 아래 끝 행을 버림
+        even_width, even_height = width - width % 2, height - height % 2
+        if (even_width, even_height) != (width, height):
+            rows = data.reshape(height, -1, 4)
+            data = np.ascontiguousarray(rows[:even_height, :even_width]).reshape(-1)
+            width, height = even_width, even_height
+        if not self.encoder.encode_next_frame_from_buffer(data, width, height):
             raise RuntimeError("Video encoder rejected a frame")
         self.frames += 1
 
