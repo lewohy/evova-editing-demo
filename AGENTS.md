@@ -126,12 +126,15 @@ General rules for both scenes:
 
 Drive scene (one `.ply` per variant in `data/drive/raw/` or `data/drive/edited/`):
 
-- Replace raw only: put the noisy `.ply` in `data/drive/raw/`. Under a new name, copy the clean file's `.align.json`
-  to `<new name>.align.json` (without one, the position and scale are estimated from the gaussians, and floaters move
-  the estimate, so raw no longer lands on edited). Under the same name, delete its `_splat.usdc` instead. Choose it in
-  the raw dropdown and Load.
-- Replace edited only: the same steps in `data/drive/edited/`. The edited file must stay at the same position as raw,
-  so give it the raw file's `.align.json` (the alignment of the uncleaned capture it came from).
+- Both variants use the same alignment, kept in the current raw and edited files' `.align.json`
+  (`..._li_noised2.align.json` and `..._li_floor_removed.align.json`, identical). Without a file, Load uses the raw
+  alignment loaded earlier in the session (edited only), and otherwise estimates one from the gaussians and saves it.
+  Floaters move that estimate, so a variant loaded without a file can land off the other one.
+- Replace raw only: put the noisy `.ply` in `data/drive/raw/`. Under a new name, copy the current raw `.align.json`
+  to `<new name>.align.json`. Under the same name, delete its `_splat.usdc` instead. Choose it in the raw dropdown
+  and Load.
+- Replace edited only: the same steps in `data/drive/edited/`, copying the same `.align.json`, so edited stays at the
+  same position as raw.
 
 Robot scene (`captured_pile`, one folder per variant, `data/robot/<variant>/captured_pile/`):
 
