@@ -76,7 +76,7 @@ CAMERA = camera_scenarios.ScenarioSet(
         "load_edited": {"steps": [_move("slot", (9.0, -7.0, 3.5), (0.0, 0.0, 0.7))]},
         "build": {"steps": [_move("slot", (7.0, -5.0, 2.5), (1.0, 0.0, 0.7))]},
         "toggle": {"steps": [_move("slot", (7.0, -5.0, 2.5), (1.0, 0.0, 0.7), 0.8)]},
-        # 출발 시점 → 레이싱 게임처럼 뒤에서 추격 → 가까워지면 측면으로 → 멈춘 뒤 천천히 돌며 보여줌
+        # 출발 시점 → 레이싱 게임처럼 뒤에서 추격 → 가까워지면 오른쪽 뒤 위로 → 멈춘 뒤 위를 지나 왼쪽 앞으로
         "start": {
             "steps": [
                 _move("vehicle", (-9.0, 0.0, 3.5), (8.0, 0.0, 0.5), 1.0),
@@ -88,13 +88,13 @@ CAMERA = camera_scenarios.ScenarioSet(
                 },
                 _move("slot", (12.0, 6.5, 4.0), (2.5, -2.0, 0.8), 1.0),
                 {"type": "wait", "until": {"vehicle_stopped": 1.0}},
+                # 충돌 지점 위를 지나 왼쪽 앞에서 충돌 지점을 보는 시점으로 감
                 {
-                    "type": "orbit",
-                    "frame": "slot",
-                    "center": [2.5, -2.0, 0.8],
-                    "degrees": 100.0,
-                    "seconds": 6.0,
-                    "axis": "x",
+                    "type": "keyframes",
+                    "keys": [
+                        {"time": 3.0, "pose": _pose("slot", (5.1, -0.35, 13.0), (1.9, -2.4, 0.8))},
+                        {"time": 6.0, "pose": _pose("slot", (-1.78, -7.19, 3.81), (1.36, -2.8, 0.8))},
+                    ],
                 },
             ]
         },
