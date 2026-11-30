@@ -29,6 +29,8 @@ SLOT_PATH = "/World/SplatSlot"
 CONTROLLER_KEY = "_evova_cruise_controller"
 DIRECTOR_KEY = "_evova_camera_director"
 FRAMES = ("slot", "vehicle", "world")
+# orbit 단계의 회전축 (기준 좌표계 방향). z는 옆으로 돌고, slot의 x(차 길이 방향)는 위아래로 넘어감.
+ORBIT_AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
 # 사용자가 뷰포트를 움직였다고 볼 카메라 위치 차이 (m)
 USER_TAKEOVER_M = 0.05
@@ -283,7 +285,13 @@ class Director:
         elif kind == "wait":
             step = _Wait(spec.get("seconds"), self.condition(spec.get("until")))
         elif kind == "orbit":
-            step = _Orbit(spec["frame"], spec["center"], spec.get("degrees", 30.0), spec.get("seconds", 4.0))
+            step = _Orbit(
+                spec["frame"],
+                spec["center"],
+                spec.get("degrees", 30.0),
+                spec.get("seconds", 4.0),
+                spec.get("axis", "z"),
+            )
         else:
             raise ValueError(f"Unknown step type {kind!r}")
         return _WithCall(step, call) if call else step
@@ -484,8 +492,9 @@ class _Wait:
 
 
 class _Orbit:
-    def __init__(self, frame, center, degrees, seconds):
+    def __init__(self, frame, center, degrees, seconds, axis="z"):
         self.frame, self.center, self.degrees, self.seconds = frame, center, degrees, max(seconds, 1e-3)
+        self.axis = ORBIT_AXES[axis]
 
     def begin(self, d):
         self.eye, _ = d.camera()
@@ -493,14 +502,11 @@ class _Orbit:
 
     def update(self, d, dt):
         self.t += dt
-        center = d.frame_matrix(self.frame).Transform(Gf.Vec3d(*self.center))
-        angle = math.radians(self.degrees * _smoothstep(self.t / self.seconds))
-        rel = self.eye - center
-        rotated = Gf.Vec3d(
-            rel[0] * math.cos(angle) - rel[1] * math.sin(angle),
-            rel[0] * math.sin(angle) + rel[1] * math.cos(angle),
-            rel[2],
-        )
+        frame = d.frame_matrix(self.frame)
+        center = frame.Transform(Gf.Vec3d(*self.center))
+        axis = frame.TransformDir(Gf.Vec3d(*self.axis)).GetNormalized()
+        angle = self.degrees * _smoothstep(self.t / self.seconds)
+        rotated = Gf.Rotation(axis, angle).TransformDir(self.eye - center)
         d._set_camera(center + rotated, center)
         return self.t >= self.seconds
 

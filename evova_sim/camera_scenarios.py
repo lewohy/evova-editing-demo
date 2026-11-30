@@ -10,7 +10,8 @@ Ctrl + 우클릭하면 그 버튼의 시나리오를 편집 창에서 엶.
 - keyframes: {"keys": [{"time": 초, "pose": 시점, "call": 함수 이름}, ...]}  키프레임을 곡선으로 이어서 이동
 - follow:    {"pose": 시점, "smooth": 초, "until": 조건}  기준(우리 차 등)을 따라가다가 조건이 되면 넘어감
 - wait:      {"seconds": 초} 또는 {"until": 조건}
-- orbit:     {"frame", "center": [x, y, z], "degrees", "seconds"}  중심 둘레로 돌기
+- orbit:     {"frame", "center": [x, y, z], "degrees", "seconds", "axis"}  중심 둘레로 돌기
+             axis는 frame 기준 회전축 "x" | "y" | "z" (없으면 "z", 옆으로 돎)
 모든 단계에 "call": 함수 이름을 적으면 단계를 시작할 때 그 함수를 부름.
 
 시점(pose)은 {"frame": "slot" | "vehicle" | "world", "eye": [x, y, z], "target": [x, y, z]}이고 frame 기준 값(m)임.

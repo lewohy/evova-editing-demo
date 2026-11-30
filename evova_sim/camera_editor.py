@@ -43,7 +43,8 @@ def _summary(step):
         until = step.get("until")
         return f"wait {_condition_text(until) if until else str(step.get('seconds', 0.0)) + 's'}{call}"
     if kind == "orbit":
-        return f"orbit {step.get('degrees', 30.0):g} deg around {step['frame']} in {step.get('seconds', 4.0):g}s{call}"
+        degrees, axis, seconds = step.get("degrees", 30.0), step.get("axis", "z"), step.get("seconds", 4.0)
+        return f"orbit {degrees:g} deg about {step['frame']} {axis} in {seconds:g}s{call}"
     return kind
 
 
@@ -234,6 +235,10 @@ def show_window(project_root, scenario_set, key=None):
             for axis in range(3):
                 float_field(step["center"][axis], lambda v, a=axis: step["center"].__setitem__(a, v), width=55)
             ui.Button("From view target", clicked_fn=center_from_view)
+        with ui.HStack(height=ROW_HEIGHT, spacing=4):
+            ui.Label("Axis", width=LABEL_WIDTH)
+            combo(list(camera_director.ORBIT_AXES), step.get("axis", "z"), lambda a: step.__setitem__("axis", a), 80)
+            ui.Spacer()
         number_row("Degrees", step, "degrees", 30.0, "deg")
         number_row("Seconds", step, "seconds", 4.0, "s")
 
