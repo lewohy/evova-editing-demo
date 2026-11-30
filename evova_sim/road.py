@@ -1,9 +1,9 @@
-"""주행 장면의 도로 겉모습과 조명: 아스팔트, 차선, 연석, 보도, 잔디, 가로등, 하늘, 해.
+"""주행 장면의 도로 겉모습과 조명: 아스팔트, 차선, 연석, 보도, 바깥 바닥, 가로등, 하늘, 해.
 
 모두 보이기만 하고 충돌은 없음. 주행은 숨긴 Ground Plane(높이 0) 위에서 함.
 도로는 X축을 따라 놓이고 가운데 선이 y = 0임. 아스팔트 윗면이 높이 0임.
 바닥은 상자 메시에 월드 좌표로 UV를 넣어서, 재질의 텍스처가 TILE 길이마다 반복되게 함.
-재질과 하늘 사진은 Isaac Sim 에셋 서버에서 받으므로 인터넷이 필요함.
+아스팔트, 연석, 보도 재질은 Isaac Sim 에셋 서버에서 받으므로 인터넷이 필요함.
 """
 
 import numpy as np
@@ -27,8 +27,8 @@ DASH_GAP = 3.0
 CURB_WIDTH = 0.2
 CURB_HEIGHT = 0.15
 SIDEWALK_WIDTH = 3.0
-GRASS_WIDTH = 80.0
-GRASS_HEIGHT = 0.1
+GROUND_WIDTH = 80.0  # 보도 바깥의 무늬 없는 바닥
+GROUND_HEIGHT = 0.1
 
 # 가로등. 3DGS 차 둘레의 카메라 시점을 가리지 않도록 차(x = 60) 근처를 비움.
 LAMP_SPACING = 30.0
@@ -50,9 +50,8 @@ CURB_TILE = 1.0
 CURB_ROUGHNESS = 0.8  # 원래 재질은 광택 바닥이라 무광으로 바꿈
 SIDEWALK_MDL = ("/Isaac/Materials/Base/Masonry/Brick_Pavers.mdl", "Brick_Pavers")
 SIDEWALK_TILE = 1.5
-GRASS_TEXTURE = "/Isaac/Materials/Textures/Patterns/nv_grass.jpg"
-GRASS_TILE = 6.0
-GRASS_ROUGHNESS = 0.9
+GROUND_COLOR = (0.25, 0.25, 0.24)
+GROUND_ROUGHNESS = 0.9
 EDGE_LINE_COLOR = (0.75, 0.75, 0.72)
 CENTER_LINE_COLOR = (0.8, 0.62, 0.12)
 LINE_ROUGHNESS = 0.6
@@ -60,9 +59,9 @@ LAMP_COLOR = (0.35, 0.36, 0.38)
 LAMP_ROUGHNESS = 0.4
 LAMP_METALLIC = 0.6
 
-# 하늘: 도로 풍경 HDRI. 배경과 함께 주변광을 줌.
+# 하늘: 사진 없이 한 색인 돔 조명. 배경색과 함께 그림자 쪽을 밝히는 주변광을 줌.
 # 장면의 기본 방향광은 빼고 약한 해(scene_base.add_sun)만 더함. 방향광이 세면 바닥 질감이 하얗게 날아감.
-SKY_TEXTURE = "/Isaac/Environments/Skies/DomeLights/Clear/mealie_road.hdr"
+SKY_COLOR = (0.78, 0.84, 0.92)
 SKY_INTENSITY = 1200.0
 SUN_INTENSITY = 600.0
 
@@ -79,12 +78,7 @@ def _material(stage, name, mdl, inputs):
     shader.SetSourceAsset(Sdf.AssetPath(scene_base.asset_url(source) if source.startswith("/") else source), "mdl")
     shader.SetSourceAssetSubIdentifier(sub, "mdl")
     for key, value in inputs.items():
-        if isinstance(value, Sdf.AssetPath):
-            # 색 텍스처만 넘기므로 sRGB로 읽게 함 (지정하지 않으면 jpg가 선형으로 읽혀 색이 바램)
-            texture = shader.CreateInput(key, Sdf.ValueTypeNames.Asset)
-            texture.Set(value)
-            texture.GetAttr().SetColorSpace("sRGB")
-        elif isinstance(value, tuple):
+        if isinstance(value, tuple):
             shader.CreateInput(key, Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*value))
         else:
             shader.CreateInput(key, Sdf.ValueTypeNames.Float).Set(float(value))
@@ -179,8 +173,7 @@ def build_lights(stage):
     scene_base.add_sun(stage, intensity=SUN_INTENSITY)
     sky = UsdLux.DomeLight.Define(stage, SKY_PATH)
     sky.CreateIntensityAttr(SKY_INTENSITY)
-    sky.CreateTextureFileAttr(Sdf.AssetPath(scene_base.asset_url(SKY_TEXTURE)))
-    sky.CreateTextureFormatAttr(UsdLux.Tokens.latlong)
+    sky.CreateColorAttr(Gf.Vec3f(*SKY_COLOR))
     return sky
 
 
@@ -197,15 +190,6 @@ def build(stage):
         {"reflection_roughness_constant": CURB_ROUGHNESS, "reflection_roughness_texture_influence": 0.0},
     )
     sidewalk = _material(stage, "Sidewalk", SIDEWALK_MDL, {})
-    grass = _material(
-        stage,
-        "Grass",
-        OMNI_PBR,
-        {
-            "diffuse_texture": Sdf.AssetPath(scene_base.asset_url(GRASS_TEXTURE)),
-            "reflection_roughness_constant": GRASS_ROUGHNESS,
-        },
-    )
     _slabs(
         stage, f"{ROAD_PATH}/Asphalt", [(-half_l, half_l, -half_w, half_w, -ROAD_THICKNESS, 0.0)], ASPHALT_TILE, asphalt
     )
@@ -216,11 +200,12 @@ def build(stage):
     _slabs(stage, f"{ROAD_PATH}/Curb", curb_boxes, CURB_TILE, curb)
     walk_boxes = [(-half_l, half_l, y0, y1, -ROAD_THICKNESS, CURB_HEIGHT) for y0, y1 in _both_sides(curb_out, walk_out)]
     _slabs(stage, f"{ROAD_PATH}/Sidewalk", walk_boxes, SIDEWALK_TILE, sidewalk)
-    grass_boxes = [
-        (-half_l, half_l, y0, y1, -ROAD_THICKNESS, GRASS_HEIGHT)
-        for y0, y1 in _both_sides(walk_out, walk_out + GRASS_WIDTH)
+    ground_boxes = [
+        (-half_l, half_l, y0, y1, -ROAD_THICKNESS, GROUND_HEIGHT)
+        for y0, y1 in _both_sides(walk_out, walk_out + GROUND_WIDTH)
     ]
-    _slabs(stage, f"{ROAD_PATH}/Grass", grass_boxes, GRASS_TILE, grass)
+    ground = _color(stage, "Ground", GROUND_COLOR, GROUND_ROUGHNESS)
+    _slabs(stage, f"{ROAD_PATH}/Ground", ground_boxes, 1.0, ground)
 
     edge_y = half_w - EDGE_LINE_INSET
     edges = [(-half_l, half_l, y - LINE_WIDTH / 2, y + LINE_WIDTH / 2, 0.0, LINE_HEIGHT) for y in (edge_y, -edge_y)]
