@@ -188,15 +188,6 @@ RECORD_STEPS = (
 # --- 장면 만들기 ---
 
 
-def asset_url(path):
-    from isaacsim.storage.native import get_assets_root_path
-
-    root = get_assets_root_path()
-    if not root:
-        raise RuntimeError("Isaac Sim assets root not found (check the network or the assets setting)")
-    return root + path
-
-
 def object_paths(stage):
     """두 variant의 물체 prim 경로들."""
     return [p for variant in splat_target.VARIANTS for p in splat_target.object_paths(stage, variant)]
@@ -229,7 +220,7 @@ def reset_objects(stage):
 def build_bins(stage):
     for category, (label, (x, y)) in BINS.items():
         prim = UsdGeom.Xform.Define(stage, f"{BINS_PATH}/{label}").GetPrim()
-        prim.GetReferences().AddReference(asset_url(BIN_ASSET))
+        prim.GetReferences().AddReference(scene_base.asset_url(BIN_ASSET))
         UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(x, y, BIN_HALF_HEIGHT_M))
         UsdGeom.XformCommonAPI(prim).SetScale(Gf.Vec3f(BIN_SCALE, BIN_SCALE, 1.0))
         prim.SetCustomDataByKey("evova:category", category)
@@ -253,7 +244,7 @@ def build(stage, project_root, keep=()):
     PhysxSchema.PhysxSceneAPI.Apply(physics).CreateTimeStepsPerSecondAttr(PHYSICS_STEPS_PER_SECOND)
     scene_base.add_ground(stage, visible=True, matte_color=GROUND_COLOR)
     robot = UsdGeom.Xform.Define(stage, ROBOT_PATH).GetPrim()
-    robot.GetReferences().AddReference(asset_url(FRANKA_ASSET))
+    robot.GetReferences().AddReference(scene_base.asset_url(FRANKA_ASSET))
     robot_arm.Arm(stage, ROBOT_PATH).set_pose(robot_arm.HOME)
     build_bins(stage)
     splat_target.ensure_slot(stage, SITE)

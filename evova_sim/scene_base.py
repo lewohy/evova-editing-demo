@@ -97,6 +97,16 @@ def clear_stage(stage, keep=()):
     stage.SetDefaultPrim(world)
 
 
+def asset_url(path):
+    """Isaac Sim 에셋 서버 경로(/Isaac/...)의 전체 URL."""
+    from isaacsim.storage.native import get_assets_root_path
+
+    root = get_assets_root_path()
+    if not root:
+        raise RuntimeError("Isaac Sim assets root not found (check the network or the assets setting)")
+    return root + path
+
+
 def add_default_light(stage, exposure=DEFAULT_LIGHT_EXPOSURE):
     light = UsdLux.DistantLight.Define(stage, DEFAULT_LIGHT_PATH)
     light.CreateIntensityAttr(DEFAULT_LIGHT_INTENSITY)
