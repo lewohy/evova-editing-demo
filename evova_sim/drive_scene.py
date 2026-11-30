@@ -1,4 +1,6 @@
-"""주행 장면 (Drive Scene Demo): 곧은 도로에서 우리 차가 3DGS 차에 부딪힘.
+"""주행 장면 (Drive Scene Demo): 곧은 도로의 왼쪽 차선을 달리는 우리 차가 오른쪽 차선에 선 3DGS 차를 지나감.
+
+3DGS 차의 충돌체가 잡티 때문에 왼쪽 차선까지 들어오면 우리 차가 부딪힘. 부딪히지 않으면 지나간 뒤 멈춤.
 
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
 도로는 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
@@ -11,7 +13,7 @@ import os
 
 import omni.timeline
 import omni.ui as ui
-from pxr import Gf, PhysxSchema, UsdGeom
+from pxr import Gf, PhysxSchema, Usd, UsdGeom
 
 from . import camera_scenarios, demo_clock, scene_base, splat_target, vehicle_drive
 
@@ -47,12 +49,14 @@ CENTER_LINE_COLOR = (0.95, 0.8, 0.1)
 PHYSICS_STEPS_PER_SECOND = 120
 
 # 주행 속도 기본값. 제어판에서 바꾼 값은 DRIVE_SETTINGS_FILE에 저장되어 다음에 열 때도 쓰임.
-DRIVE_SPEED_KMH = 60.0
+DRIVE_SPEED_KMH = 80.0
 DRIVE_SETTINGS_FILE = os.path.join("scenes", "drive_settings.json")
 # 주행은 이 속도를 넘었다가 거의 멈추면(충돌 등) 끝난 것으로 봄
 DRIVE_MOVING_KMH = 5.0
 DRIVE_STOPPED_KMH = 0.5
 DRIVE_START_TIMEOUT_S = 10.0
+# 부딪히지 않고 3DGS 자리를 이만큼(m) 지나면 브레이크를 밟아 주행을 끝냄
+DRIVE_PASS_END_M = 8.0
 
 # 자리 기준 카메라 시점 (m). 자리 +X가 3DGS 차의 길이 방향임.
 _move, _pose = camera_scenarios.move, camera_scenarios.pose
@@ -196,7 +200,7 @@ class Controls:
 
     def __init__(self, panel):
         self.panel = panel
-        self.drive = {"active": False, "moved": False, "started": 0.0}
+        self.drive = {"active": False, "moved": False, "started": 0.0, "end_x": float("inf")}
         self.controller = None
         self._attach_controller()
 
@@ -235,6 +239,8 @@ class Controls:
                 drive["moved"] = True
             elif drive["moved"] and c.speed_kmh < DRIVE_STOPPED_KMH:
                 drive["active"] = False
+            if c.target_kmh > 0.0 and c.position is not None and c.position[0] > drive["end_x"]:
+                c.target_kmh = 0.0
         x = c.position[0] if c.position is not None else 0.0
         self.panel.status("drive", f"Drive: {c.speed_kmh:5.1f} / {c.target_kmh:.0f} km/h, x = {x:6.2f} m")
 
@@ -257,7 +263,14 @@ class Controls:
         speed = model.as_float if model.as_float > 0 else load_drive_speed(self.panel.project_root)
         model.set_value(speed)
         vehicle_drive.restart_drive(self.controller, speed)
-        self.drive.update(active=True, moved=False, started=demo_clock.now())
+        slot = self.panel.stage().GetPrimAtPath(splat_target.SLOT_PATH)
+        slot_x = (
+            UsdGeom.Xformable(slot).ComputeLocalToWorldTransform(Usd.TimeCode.Default())[3][0]
+            if slot
+            else SITE.position[0]
+        )
+        end_x = slot_x + DRIVE_PASS_END_M
+        self.drive.update(active=True, moved=False, started=demo_clock.now(), end_x=end_x)
         return self.running
 
     def stop_drive(self):

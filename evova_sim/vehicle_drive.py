@@ -15,7 +15,7 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.physx import get_physx_interface
 from omni.ui import color as cl
 from omni.ui import scene as sc
-from pxr import Gf, PhysxSchema, Usd, UsdGeom
+from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdPhysics
 
 # 목표 속도 유지용 PI 제어. 비례만 쓰면 목표 아래에서 멈춰서(40km/h 목표에 35km/h) 적분을 더함.
 ACCEL_KP = 0.2  # 목표 속도와 1km/h 차이당 페달 값
@@ -26,8 +26,15 @@ BRAKE_MARGIN_KMH = 2.0
 # 그러지 않으면 부딪힌 뒤에도 목표 속도를 맞추려고 계속 밀고 감 (3DGS 차가 움직일 때 끝없이 밀림).
 IMPACT_DROP_KMH = 15.0
 IMPACT_WINDOW_S = 0.25
-# 자동 주행 출발 위치 (도로 시작 쪽). 60km/h까지 올릴 거리를 두기 위함.
-DRIVE_START_POSITION = (-90.0, -1.5, 0.85)
+# 자동 주행 출발 위치 (왼쪽 차선). 3DGS 차는 오른쪽 차선에 있어서, 잡티가 이 차선까지 들어온 충돌체에만 부딪힘.
+DRIVE_START_POSITION = (-40.0, 1.5, 0.85)
+# 출발할 때 이미 이 속도(km/h)로 달리게 함. 0부터 올리면 목표 속도까지 갈 거리가 길어짐.
+DRIVE_LAUNCH_KMH = 50.0
+# 주행 중 고정 단. 자동 변속기는 1단에서 시작해서 50km/h면 엔진이 최대 회전수를 넘고, 한 단 바꾸는 데 2초씩 걸림.
+# 3단은 50km/h부터 바퀴가 헛돌며 엔진이 최대 회전수에 묶이고, 4단은 50km/h에서 80km/h까지 한 단으로 감.
+# Stop하면 자동 변속으로 돌림.
+DRIVE_GEAR = 4
+AUTOMATIC_GEAR = 255  # PhysxVehicleControllerAPI targetGear의 자동 변속 값
 STEER_SIGN = -1.0  # 조향이 반대로 돌면 1.0으로 바꿈
 LABEL_HEIGHT = 2.5  # 차량 원점 위 높이 (m)
 LABEL_SIZE = 28  # 픽셀
@@ -81,6 +88,7 @@ class CruiseController:
         self._history = []  # 최근 (시각, 속도). 충돌 감지용.
         self._time = 0.0
         self.impact = False
+        self.launch_kmh = None  # 출발 첫 스텝에 바퀴를 돌려 둘 속도. 돌린 뒤에는 None.
         self._sub = None
         self._listeners = []
 
@@ -122,6 +130,17 @@ class CruiseController:
             return None
         return _controller_attrs(vehicle)
 
+    def _spin_wheels(self):
+        """출발 첫 스텝에 바퀴를 차 속도에 맞춰 돌림 (서 있는 바퀴가 차를 끌어 세우지 않게)."""
+        stage = omni.usd.get_context().get_stage()
+        vehicle = stage.GetPrimAtPath(self.vehicle_path)
+        physx = get_physx_interface()
+        for wheel in vehicle.GetChildren():
+            if wheel.HasAPI(PhysxSchema.PhysxVehicleWheelAttachmentAPI):
+                radius = PhysxSchema.PhysxVehicleWheelAPI(wheel).GetRadiusAttr().Get()
+                physx.set_wheel_rotation_speed(str(wheel.GetPath()), self.launch_kmh / 3.6 / radius)
+        self.launch_kmh = None
+
     def _on_step(self, dt):
         if dt <= 0:
             return
@@ -130,6 +149,8 @@ class CruiseController:
             self._prev = None
             return
         accel_attr, brake_attr, steer_attr, steer_left_attr, steer_right_attr = attrs
+        if self.launch_kmh is not None:
+            self._spin_wheels()
         result = get_physx_interface().get_rigidbody_transformation(self.vehicle_path)
         if not result or not result.get("ret_val"):
             return
@@ -268,21 +289,51 @@ def on_next_update(fn):
     holder["sub"] = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(run)
 
 
+def set_target_gear(vehicle, gear):
+    PhysxSchema.PhysxVehicleControllerAPI(vehicle).GetTargetGearAttr().Set(gear)
+
+
+def _set_start_velocity(stage, vehicle, kmh):
+    """Play를 누를 때 차가 +X로 kmh만큼 달리고 있게 함. 장면 파일에 남지 않게 세션 레이어에 씀."""
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        UsdPhysics.RigidBodyAPI(vehicle).CreateVelocityAttr().Set(Gf.Vec3f(kmh / 3.6, 0.0, 0.0))
+
+
 def restart_drive(controller, target_kmh):
     """장면을 처음 상태로 되돌린 뒤 같은 조건으로 다시 출발함 (Before/After 비교용)."""
     timeline = omni.timeline.get_timeline_interface()
     timeline.stop()
-    stage = omni.usd.get_context().get_stage()
-    vehicle = stage.GetPrimAtPath(controller.vehicle_path)
-    vehicle.GetAttribute("xformOp:translate").Set(Gf.Vec3f(*DRIVE_START_POSITION))
     controller.reset_motion()
+    controller.launch_kmh = DRIVE_LAUNCH_KMH
     controller.target_kmh = target_kmh
     controller.steer = 0.0
-    on_next_update(timeline.play)
+
+    # 타임라인 정지는 다음 업데이트에 장면 값을 Play 전으로 되돌리므로, 출발 상태는 그 뒤에 씀
+    def launch():
+        stage = omni.usd.get_context().get_stage()
+        vehicle = stage.GetPrimAtPath(controller.vehicle_path)
+        vehicle.GetAttribute("xformOp:translate").Set(Gf.Vec3f(*DRIVE_START_POSITION))
+        _set_start_velocity(stage, vehicle, DRIVE_LAUNCH_KMH)
+        set_target_gear(vehicle, DRIVE_GEAR)
+        timeline.play()
+
+    on_next_update(launch)
 
 
 def stop_drive(controller):
     controller.target_kmh = 0.0
     controller.steer = 0.0
     omni.timeline.get_timeline_interface().stop()
+    controller.launch_kmh = None
     controller.reset_motion()
+
+    # 출발 상태가 남아 있으면 Start 없이 Play만 눌러도 차가 달려 나감. 정지가 끝난 뒤에 지움 (restart_drive 참고).
+    def clear():
+        stage = omni.usd.get_context().get_stage()
+        vehicle = stage.GetPrimAtPath(controller.vehicle_path) if stage else None
+        # 그 사이에 다시 출발했으면 출발 상태를 그대로 둠
+        if vehicle and controller.launch_kmh is None:
+            _set_start_velocity(stage, vehicle, 0.0)
+            set_target_gear(vehicle, AUTOMATIC_GEAR)
+
+    on_next_update(clear)
