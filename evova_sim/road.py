@@ -30,10 +30,9 @@ SIDEWALK_WIDTH = 3.0
 GROUND_WIDTH = 80.0  # 보도 바깥의 무늬 없는 바닥
 GROUND_HEIGHT = 0.1
 
-# 가로등. 3DGS 차 둘레의 카메라 시점을 가리지 않도록 차(x = 60) 근처를 비움.
+# 가로등. 일정한 간격으로 양쪽에 둠. 3DGS 차(x = 60) 둘레의 카메라 시점은 가로등 사이에 들어옴.
 LAMP_SPACING = 30.0
 LAMP_FIRST_X = -195.0
-LAMP_CLEAR_X = (40.0, 72.0)
 LAMP_CURB_OFFSET = 0.5  # 연석 바깥에서 기둥까지
 LAMP_HEIGHT = 8.0
 LAMP_POLE_RADIUS = 0.08
@@ -147,24 +146,23 @@ def _lamps(stage, material):
     x = LAMP_FIRST_X
     i = 0
     while x < ROAD_LENGTH / 2:
-        if not LAMP_CLEAR_X[0] <= x <= LAMP_CLEAR_X[1]:
-            for side, sign in (("L", 1), ("R", -1)):
-                lamp = UsdGeom.Xform.Define(stage, f"{root.GetPath()}/Lamp{side}_{i}")
-                UsdGeom.XformCommonAPI(lamp).SetTranslate(Gf.Vec3d(x, sign * y, 0.0))
-                pole = UsdGeom.Cylinder.Define(stage, f"{lamp.GetPath()}/Pole")
-                pole.CreateRadiusAttr(LAMP_POLE_RADIUS)
-                pole.CreateHeightAttr(LAMP_HEIGHT)
-                UsdGeom.XformCommonAPI(pole).SetTranslate(Gf.Vec3d(0, 0, LAMP_HEIGHT / 2))
-                # 팔과 등은 도로 쪽으로 뻗음
-                arm = UsdGeom.Cube.Define(stage, f"{lamp.GetPath()}/Arm")
-                arm.CreateSizeAttr(1.0)
-                UsdGeom.XformCommonAPI(arm).SetTranslate(Gf.Vec3d(0, -sign * LAMP_ARM_LENGTH / 2, LAMP_HEIGHT))
-                UsdGeom.XformCommonAPI(arm).SetScale(Gf.Vec3f(0.08, LAMP_ARM_LENGTH, 0.08))
-                head = UsdGeom.Cube.Define(stage, f"{lamp.GetPath()}/Head")
-                head.CreateSizeAttr(1.0)
-                hx, hy, hz = LAMP_HEAD_SIZE
-                UsdGeom.XformCommonAPI(head).SetTranslate(Gf.Vec3d(0, -sign * LAMP_ARM_LENGTH, LAMP_HEIGHT - hz / 2))
-                UsdGeom.XformCommonAPI(head).SetScale(Gf.Vec3f(hy, hx, hz))
+        for side, sign in (("L", 1), ("R", -1)):
+            lamp = UsdGeom.Xform.Define(stage, f"{root.GetPath()}/Lamp{side}_{i}")
+            UsdGeom.XformCommonAPI(lamp).SetTranslate(Gf.Vec3d(x, sign * y, 0.0))
+            pole = UsdGeom.Cylinder.Define(stage, f"{lamp.GetPath()}/Pole")
+            pole.CreateRadiusAttr(LAMP_POLE_RADIUS)
+            pole.CreateHeightAttr(LAMP_HEIGHT)
+            UsdGeom.XformCommonAPI(pole).SetTranslate(Gf.Vec3d(0, 0, LAMP_HEIGHT / 2))
+            # 팔과 등은 도로 쪽으로 뻗음
+            arm = UsdGeom.Cube.Define(stage, f"{lamp.GetPath()}/Arm")
+            arm.CreateSizeAttr(1.0)
+            UsdGeom.XformCommonAPI(arm).SetTranslate(Gf.Vec3d(0, -sign * LAMP_ARM_LENGTH / 2, LAMP_HEIGHT))
+            UsdGeom.XformCommonAPI(arm).SetScale(Gf.Vec3f(0.08, LAMP_ARM_LENGTH, 0.08))
+            head = UsdGeom.Cube.Define(stage, f"{lamp.GetPath()}/Head")
+            head.CreateSizeAttr(1.0)
+            hx, hy, hz = LAMP_HEAD_SIZE
+            UsdGeom.XformCommonAPI(head).SetTranslate(Gf.Vec3d(0, -sign * LAMP_ARM_LENGTH, LAMP_HEIGHT - hz / 2))
+            UsdGeom.XformCommonAPI(head).SetScale(Gf.Vec3f(hy, hx, hz))
         x += LAMP_SPACING
         i += 1
 
