@@ -4,7 +4,7 @@
 - 차체: 차량 prim 아래 Look으로 모델 전체를 참조하고, 바퀴 부품은 비활성화함
 - 바퀴: 각 바퀴 prim 아래 Look으로 모델을 참조하고, 그 바퀴만 남김 (PhysX가 바퀴 prim을 돌리므로 같이 굴러감)
 - Wizard의 상자 차체와 원통 바퀴는 숨김
-충돌 판정이 겉모습과 맞도록 바퀴 위치와 차체 충돌 상자를 모델 치수에 맞춤.
+충돌 판정이 겉모습과 맞도록 바퀴 위치를 모델에 맞추고, 차체 충돌은 모델 차체를 감싸는 볼록 껍질로 바꿈.
 
 모델 재질이 모델 안의 /World/Looks에 있어서, 일부만 참조하면 재질 연결이 끊김.
 그래서 항상 모델 전체를 참조하고 필요 없는 부품만 비활성화함.
@@ -14,13 +14,19 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
-from pxr import Gf, Sdf, Usd, UsdGeom
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 
 VEHICLE_PATH = "/World/WizardVehicle1/Vehicle"
 LOOK_NAME = "Look"
 MODEL_NAME = "Model"
 CHASSIS_RENDER = "ChassisRender"
 CHASSIS_COLLISION = "ChassisCollision"
+CHASSIS_HULL = "ChassisHull"
+CHASSIS_GROUP_PATH = "/World/WizardSharedVehicleData/VehicleChassisCollisionGroup"
+# 차체 껍질 충돌체의 꼭짓점 수. 껍질 꼭짓점에서 서로 먼 점부터 골라 이만큼만 남김 (장면 파일에 들어가므로 작게 둠).
+# 접촉 여유는 Wizard 충돌 상자와 같음.
+HULL_VERTEX_LIMIT = 64
+CONTACT_OFFSET_M = 0.02
 WHEEL_RENDER = "Render"
 
 # 모델 좌표계: Y-up, 앞쪽 +Z, 왼쪽 +X, 미터 단위. 차량 좌표계(앞 +X, 왼쪽 +Y, 위 +Z)로 (x, y, z) → (z, x, y).
@@ -34,16 +40,13 @@ WHEEL_REST_Z = -0.5
 
 @dataclass
 class CarModel:
-    """자동차 모델의 부품 경로와 치수 (모델 좌표, m)."""
+    """자동차 모델의 부품 경로."""
 
     asset: str
     rig: str  # 모델 파일의 기본 prim(/World) 기준 경로. 참조하면 /World가 Model이 되므로 /World를 빼고 적음
     body: str
     wheels: tuple  # Wizard 바퀴 순서: 앞왼쪽, 앞오른쪽, 뒤왼쪽, 뒤오른쪽
     tire_key: str  # 바퀴 부품 중 타이어 메시 경로에 들어 있는 글자 (회전축과 중심 계산용)
-    length_z: tuple  # 앞뒤 범위 (min, max)
-    body_width: float
-    body_height: tuple  # 아래, 위 (바닥 기준)
 
 
 GENERIC_SEDAN = CarModel(
@@ -52,9 +55,6 @@ GENERIC_SEDAN = CarModel(
     body="DEF_Body_120",
     wheels=("DEF_Wheel_Ft_L_124", "DEF_Wheel_Ft_R_128", "DEF_Wheel_Bk_L_132", "DEF_Wheel_Bk_R_136"),
     tire_key="tire",
-    length_z=(-2.49, 2.49),
-    body_width=1.9,
-    body_height=(0.25, 1.45),
 )
 
 WHEEL_PRIMS = ("LeftWheel1References", "RightWheel1References", "LeftWheel2References", "RightWheel2References")
@@ -176,20 +176,69 @@ def apply_look(stage, project_root, model=GENERIC_SEDAN, vehicle_path=VEHICLE_PA
         if render:
             UsdGeom.Imageable(render).MakeInvisible()
 
-    # Wizard 상자 차체를 숨기고, 충돌 상자를 모델 차체 크기에 맞춤
+    # Wizard 상자 차체를 숨기고, 차체 충돌을 모델 차체를 감싸는 볼록 껍질로 바꿈
     chassis_render = stage.GetPrimAtPath(f"{vehicle_path}/{CHASSIS_RENDER}")
     if chassis_render:
         UsdGeom.Imageable(chassis_render).MakeInvisible()
-    collision = stage.GetPrimAtPath(f"{vehicle_path}/{CHASSIS_COLLISION}")
-    if collision:
-        front = _model_to_vehicle(mid_z, 0.0, model.body_height[0], model.length_z[1])
-        back = _model_to_vehicle(mid_z, 0.0, model.body_height[1], model.length_z[0])
-        center = (front + back) / 2
-        size = Gf.Vec3f(abs(front[0] - back[0]), model.body_width, abs(back[2] - front[2]))
-        # Wizard 충돌 상자는 한 변 2m 큐브를 배율로 늘린 것이라 배율은 크기의 절반임
-        collision.GetAttribute("xformOp:scale").Set(size / 2)
-        collision.GetAttribute("xformOp:translate").Set(Gf.Vec3f(center))
+    points = [_model_to_vehicle(mid_z, *p) for p in body_points(os.path.join(project_root, model.asset), model)]
+    _set_chassis_hull(stage, vehicle_path, np.array(points))
     return body
+
+
+def body_points(asset_file, model):
+    """차체 부품 메시의 점들 (모델 좌표)."""
+    stage = Usd.Stage.Open(asset_file)
+    part = stage.GetPrimAtPath(f"{stage.GetDefaultPrim().GetPath()}{model.rig}/{model.body}")
+    chunks = []
+    for mesh in (p for p in Usd.PrimRange(part) if p.IsA(UsdGeom.Mesh)):
+        m = np.array(UsdGeom.Xformable(mesh).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
+        v = np.asarray(UsdGeom.Mesh(mesh).GetPointsAttr().Get(), dtype=np.float64)
+        if len(v):
+            chunks.append((np.c_[v, np.ones(len(v))] @ m)[:, :3])
+    return np.concatenate(chunks)
+
+
+def _farthest_points(points, count):
+    """서로 가장 먼 점을 차례로 count개 고름 (앞쪽 끝 점부터 시작해서 매번 같은 결과)."""
+    chosen = [int(np.argmax(points[:, 0]))]
+    dist = np.linalg.norm(points - points[chosen[0]], axis=1)
+    while len(chosen) < min(count, len(points)):
+        chosen.append(int(np.argmax(dist)))
+        dist = np.minimum(dist, np.linalg.norm(points - points[chosen[-1]], axis=1))
+    return points[chosen]
+
+
+def _set_chassis_hull(stage, vehicle_path, points):
+    """차체 점들의 볼록 껍질을 차체 충돌체로 둠 (차량 좌표).
+
+    Wizard의 충돌 상자는 모서리가 각져서, 앞 모서리끼리 부딪히면 둥근 범퍼보다 수십 cm 앞에서 멈춤.
+    그래서 상자는 충돌을 끄고, 껍질을 상자 대신 차체 충돌 그룹에 넣음.
+    """
+    from scipy.spatial import ConvexHull
+
+    corners = points[ConvexHull(points).vertices]
+    hull = ConvexHull(_farthest_points(corners, HULL_VERTEX_LIMIT))
+    points = hull.points
+    used, faces = np.unique(hull.simplices, return_inverse=True)
+    mesh = UsdGeom.Mesh.Define(stage, f"{vehicle_path}/{CHASSIS_HULL}")
+    mesh.CreatePointsAttr([Gf.Vec3f(*p) for p in points[used].tolist()])
+    mesh.CreateFaceVertexCountsAttr([3] * len(hull.simplices))
+    mesh.CreateFaceVertexIndicesAttr(faces.reshape(-1).tolist())
+    mesh.CreatePurposeAttr(UsdGeom.Tokens.guide)
+    prim = mesh.GetPrim()
+    UsdPhysics.CollisionAPI.Apply(prim)
+    UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(UsdPhysics.Tokens.convexHull)
+    PhysxSchema.PhysxConvexHullCollisionAPI.Apply(prim).CreateHullVertexLimitAttr(HULL_VERTEX_LIMIT)
+    collision_api = PhysxSchema.PhysxCollisionAPI.Apply(prim)
+    collision_api.CreateContactOffsetAttr(CONTACT_OFFSET_M)
+    collision_api.CreateRestOffsetAttr(0.0)
+
+    box = stage.GetPrimAtPath(f"{vehicle_path}/{CHASSIS_COLLISION}")
+    if box:
+        UsdPhysics.CollisionAPI(box).CreateCollisionEnabledAttr(False)
+    group = Usd.CollectionAPI(stage.GetPrimAtPath(CHASSIS_GROUP_PATH), "colliders").GetIncludesRel()
+    targets = [t for t in group.GetTargets() if t != box.GetPath()] if box else group.GetTargets()
+    group.SetTargets([*targets, prim.GetPath()] if prim.GetPath() not in targets else targets)
 
 
 def _ensure_z_up(asset_file):
