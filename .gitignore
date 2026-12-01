@@ -12,8 +12,13 @@ wheels/
 # Isaac Sim reference copy (skills are vendored into .claude/skills)
 .isaac-ref/
 
-# Large 3DGS inputs and generated assets
-data/
+# Data: only the sources (.ply, .align.json, pile.json, background, vehicle model) are tracked, in git LFS
+# (see .gitattributes). Generated .usdc files and outputs (recordings, captures) stay local.
+data/*
+!data/drive/
+!data/robot/
+!data/assets/
+data/**/*.usdc
 
 # Junction to the per-PC Isaac Sim install, made by tools/launch_isaac.bat
 /isaac-sim

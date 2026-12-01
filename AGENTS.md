@@ -104,9 +104,14 @@ the same motion meets the object's surface. Before and After differ only in the 
   because Windows PowerShell 5.1 misreads non-ASCII text in BOM-less UTF-8 files.
 - `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`
   (the Vehicle Wizard output that the drive scene's Reset copies in).
-- `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files (or pile folders of
+- `data/`: `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files (or pile folders of
   them) and generated `.usdc` and `.align.json` files; `data/drive/road.usdz` is the drive
   scene's background; `data/assets/` holds other assets such as the vehicle model.
+  Only the sources are in git: `.ply`, `.align.json`, `pile.json`, the background and `data/assets/`, with the large
+  files in git LFS (`.gitattributes`). Generated `.usdc` files are ignored and are made again on Load (3DGS) and
+  Build (colliders); other folders under `data/` (recordings, captures) stay local. After cloning, run
+  `git lfs install` once and `git lfs pull` if the `.ply` files are small pointer files. A replaced `.ply` keeps its
+  old version in LFS storage too (GitHub's free plan has 10 GiB of storage and 10 GiB of downloads a month).
   The panel's 3DGS list shows both single `.ply` files and pile folders; a pile loads every object and Build makes a
   collider for each.
 - `services/gss/`: git submodule [lewohy/gss](https://github.com/lewohy/gss), a GPU server that reconstructs 3DGS from photos or video

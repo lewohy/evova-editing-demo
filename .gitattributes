@@ -1,2 +1,10 @@
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+
+# Large data files go through git LFS
+data/**/*.ply filter=lfs diff=lfs merge=lfs -text
+data/**/*.usdz filter=lfs diff=lfs merge=lfs -text
+data/**/*.usd filter=lfs diff=lfs merge=lfs -text
+data/**/*.glb filter=lfs diff=lfs merge=lfs -text
+data/**/*.png filter=lfs diff=lfs merge=lfs -text
+data/**/*.jpg filter=lfs diff=lfs merge=lfs -text

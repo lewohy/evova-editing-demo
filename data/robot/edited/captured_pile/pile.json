@@ -1,0 +1,25 @@
+{
+  "objects": {
+    "boot": {
+      "label": "boot",
+      "category": "textile",
+      "fragile": false,
+      "collider": {
+        "alpha_m": 0.02
+      }
+    },
+    "glove": {
+      "label": "winter glove",
+      "category": "textile",
+      "fragile": false
+    },
+    "tea_bottle": {
+      "label": "tea bottle",
+      "category": "plastic",
+      "fragile": false,
+      "collider": {
+        "opacity_min": 0.1
+      }
+    }
+  }
+}

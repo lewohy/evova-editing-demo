@@ -1,0 +1,34 @@
+{
+  "objects": {
+    "green_bottle": {
+      "label": "green glass bottle",
+      "category": "glass",
+      "fragile": true
+    },
+    "brown_bottle": {
+      "label": "brown glass bottle",
+      "category": "glass",
+      "fragile": true
+    },
+    "glass_jar": {
+      "label": "glass jar",
+      "category": "glass",
+      "fragile": true
+    },
+    "soup_can": {
+      "label": "soup can",
+      "category": "can",
+      "fragile": false
+    },
+    "mustard_bottle": {
+      "label": "mustard bottle",
+      "category": "plastic",
+      "fragile": false
+    },
+    "meat_can": {
+      "label": "potted meat can",
+      "category": "can",
+      "fragile": false
+    }
+  }
+}
