@@ -3,7 +3,9 @@
 3DGS 차의 충돌체가 잡티 때문에 왼쪽 차선까지 들어오면 우리 차가 부딪힘. 부딪히지 않으면 지나간 뒤 멈춤.
 
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-도로와 주변(evova_sim/road.py)은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
+배경은 data/drive/road.usdz가 있으면 그것을 씀(evova_sim/road_asset.py).
+없으면 코드로 만든 도로(evova_sim/road.py)를 씀.
+배경은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
 우리 차는 Vehicle Wizard로 만든 것을 scenes/drive_vehicle.usda에 두고 복사함.
 Controls는 제어판의 주행 줄(속도, Start, Stop)과 주행 컨트롤러를 맡음.
 """
@@ -15,7 +17,7 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Usd, UsdGeom
 
-from . import camera_scenarios, demo_clock, road, scene_base, splat_target, vehicle_drive
+from . import camera_scenarios, demo_clock, road, road_asset, scene_base, splat_target, vehicle_drive
 
 NAME = "drive"
 TITLE = "Drive Scene Demo"
@@ -117,7 +119,10 @@ def build(stage, project_root, keep=()):
     scene_base.clear_stage(stage, keep)
     build_physics_scene(stage)
     scene_base.add_ground(stage, visible=False)
-    road.build(stage)
+    if road_asset.build(stage, project_root):
+        road.build_lights(stage)
+    else:
+        road.build(stage)
     scene_base.copy_template(stage, project_root, VEHICLE_TEMPLATE, VEHICLE_PRIMS)
     # 우리 차는 출발 위치에 둠
     vehicle = stage.GetPrimAtPath(vehicle_drive.find_vehicle_path(stage))

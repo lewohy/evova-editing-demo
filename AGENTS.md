@@ -5,9 +5,14 @@ The demo has two scenes. Each one shows that a collider generated from a raw 3DG
 the same motion meets the object's surface. Before and After differ only in the input `.ply`.
 
 - Drive scene: on a scripted two-lane road, a vehicle drives in the left lane past a 3DGS car parked in the right lane.
-  The road's look (`evova_sim/road.py`: asphalt, curbs, brick sidewalks, plain ground, street lamps, a plain
-  sky dome and a weak sun) is visual only and uses Isaac Sim asset-server materials, so building the scene needs
-  the network. A strong distant light washes out the ground textures, so the scene has no default light.
+  The background is visual only. When `data/drive/road.usdz` exists (made in another tool, a Three.js USDZ export),
+  Reset references it (`evova_sim/road_asset.py`): it turns the file's Y-up, Z-forward axes to the scene's Z-up,
+  X-forward axes, puts the file's road top at height 0, and fixes the export in the scene without changing the file
+  (material bindings that point outside the referenced `/Root`, flat colors kept only in `displayColor`, and the sky
+  hemisphere casting shadows over everything). A new export saved under the same name is picked up by the next Reset.
+  Without the file, Reset builds a road in code (`evova_sim/road.py`: asphalt, curbs, brick sidewalks, plain ground,
+  street lamps) from Isaac Sim asset-server materials, so that needs the network. Both use the same lights, a plain
+  sky dome and a weak sun: a strong distant light washes out the ground textures, so the scene has no default light.
   The raw car has floaters that reach into the left lane, so its collider stops the vehicle; with the edited collider the
   vehicle passes and brakes a few meters after the car (`drive_scene.DRIVE_PASS_END_M`). To keep the run short, the
   vehicle starts already moving at 50 km/h and speeds up to the panel speed (80 km/h) in a fixed gear
@@ -94,7 +99,8 @@ the same motion meets the object's surface. Before and After differ only in the 
 - `scenes/`: Isaac Sim scene files (`.usda`): `drive.usda`, `robot.usda`, and `drive_vehicle.usda`
   (the Vehicle Wizard output that the drive scene's Reset copies in).
 - `data/` (git-ignored): `data/<scene>/raw/` and `data/<scene>/edited/` hold each scene's `.ply` files (or pile folders of
-  them) and generated `.usdc` and `.align.json` files; `data/assets/` holds other assets such as the vehicle model.
+  them) and generated `.usdc` and `.align.json` files; `data/drive/road.usdz` is the drive
+  scene's background; `data/assets/` holds other assets such as the vehicle model.
   The panel's 3DGS list shows both single `.ply` files and pile folders; a pile loads every object and Build makes a
   collider for each.
 - `services/gss/`: git submodule [lewohy/gss](https://github.com/lewohy/gss), a GPU server that reconstructs 3DGS from photos or video

@@ -24,6 +24,7 @@ MODULES = (
     "vehicle_look",
     "scene_base",
     "road",
+    "road_asset",
     "drive_scene",
     "robot_arm",
     "grasp",
