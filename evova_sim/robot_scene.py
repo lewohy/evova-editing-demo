@@ -3,7 +3,7 @@
 더미는 물체 묶음(splat_target 참고)이고, 물체마다 3DGS와 충돌체가 따로 있음.
 물체 정보(분류, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 분류함, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-data/robot/factory.usdz가 있으면 공장 창고를 배경으로 두고(evova_sim/background.py), 로봇 자리는 선반 옆 통로임.
+data/robot/factory.usdz가 있으면 공장 창고를 배경으로 두고(evova_sim/background.py), 로봇 자리는 컨베이어 분류 구역임.
 배경은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함. 배경이 없으면 어두운 회색 바닥을 보임.
 
 Sort는 지금 보이는 variant의 충돌체 표면으로 물체마다 집을 곳을 정함 (grasp.plan).
@@ -67,13 +67,15 @@ SITE = splat_target.Site(
 )
 PHYSICS_STEPS_PER_SECOND = 120
 # 배경 (다른 툴에서 만든 공장 창고). 파일은 Y 위이고 바닥 높이가 1.5임.
-# 파일의 Y를 Z로 돌리고, 선반 옆 통로(파일 x = -5.5, z = 9)를 원점에, 바닥을 높이 0에 맞춤.
-# 카메라가 +X, -Y 쪽에서 보므로 로봇 뒤로 선반이 보임.
+# 로봇 자리는 창고의 핵심인 분류 구역 가운데, 주 컨베이어에서 갈라지는 첫째와 둘째 롤러 컨베이어 사이 바닥
+# (파일 x = 9.5, z = 5.7)이고, 컨베이어와 1.5m 넘게 떨어져 있음.
+# 카메라가 +X, -Y 쪽에서 보므로, 주 컨베이어(파일 -X 쪽)가 로봇 뒤에 오도록 -45도 돌림.
 # 해가 지붕을 지나 들어와 철골 그림자가 줄무늬로 지므로, 4m보다 높이 뜬 메시는 그림자를 만들지 않게 함.
-BACKGROUND = background.Setting(
-    file=os.path.join("data", "robot", "factory.usdz"),
-    rotate_xyz_deg=(90.0, 0.0, 0.0),
-    translate=(5.5, 9.0, -1.5),
+BACKGROUND = background.from_y_up(
+    os.path.join("data", "robot", "factory.usdz"),
+    floor_y=1.5,
+    spot_xz=(9.5, 5.7),
+    yaw_deg=-45.0,
     shadowless_above_m=4.0,
 )
 # 흰 로봇이 잘 보이도록 바닥은 어두운 무광 회색으로 두고, 흰색이 날아가지 않게 조명을 주행 장면보다 낮춤

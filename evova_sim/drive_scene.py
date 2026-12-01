@@ -36,11 +36,7 @@ SITE = splat_target.Site(
 # 배경 (다른 툴에서 만든 도로). 파일은 Y 위, Z가 도로 방향이고 도로 윗면 높이가 57.86임.
 # 파일의 Z를 X(주행 방향), X를 Y, Y를 Z로 돌리고 도로 윗면을 높이 0에 맞춤.
 # 그러면 파일의 x < 0 쪽(보도)이 3DGS 차가 선 오른쪽 차선 옆에 옴.
-BACKGROUND = background.Setting(
-    file=os.path.join("data", "drive", "road.usdz"),
-    rotate_xyz_deg=(90.0, 0.0, 90.0),
-    translate=(0.0, 0.0, -57.86),
-)
+BACKGROUND = background.from_y_up(os.path.join("data", "drive", "road.usdz"), floor_y=57.86, yaw_deg=90.0)
 
 # 물리 (PhysX Vehicle은 스텝이 잘아야 바퀴가 안정적임)
 PHYSICS_STEPS_PER_SECOND = 120

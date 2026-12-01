@@ -1,6 +1,6 @@
 """다른 툴에서 Three.js USDZExporter로 내보낸 배경(.usdz)을 장면에 붙임 (주행 장면의 도로, 로봇 장면의 공장).
 
-내보낸 파일은 Y축이 위임. 장면마다 Setting으로 Z축이 위가 되게 돌리고 옮김.
+내보낸 파일은 Y축이 위임. 장면마다 Setting으로 Z축이 위가 되게 돌리고 옮김 (from_y_up 참고).
 파일은 그대로 두고 장면에서 덮어쓰는 값으로 아래를 고침.
 - 재질이 Root 밖의 /Materials에 있어서 Root만 참조하면 재질 연결이 끊김. /Materials를 따로 참조하고 연결을 다시 걺.
 - 단색 재질은 색이 메시의 displayColor에만 있고 흰 금속으로 내보내짐. displayColor를 읽어 색으로 쓰고 금속을 끔.
@@ -10,6 +10,7 @@
 모두 보이기만 하고 충돌은 없음. 장면은 숨기거나 보이는 Ground Plane(높이 0) 위에서 움직임.
 """
 
+import math
 import os
 from dataclasses import dataclass
 
@@ -32,6 +33,17 @@ class Setting:
     rotate_xyz_deg: tuple
     translate: tuple
     shadowless_above_m: float | None = None  # 메시 아랫면이 이 높이(장면 m)보다 높으면 그림자를 만들지 않음
+
+
+def from_y_up(file, floor_y, spot_xz=(0.0, 0.0), yaw_deg=0.0, shadowless_above_m=None):
+    """Y가 위인 파일을 Z가 위로 세우고, 파일 바닥의 한 점 (x, z)를 장면 원점에, 바닥 높이 floor_y를 높이 0에 맞춤.
+
+    세우면 파일의 +X가 장면의 +X, 파일의 +Z가 장면의 -Y가 되고, 그다음 Z축으로 yaw_deg만큼 더 돌림.
+    """
+    a = math.radians(yaw_deg)
+    x, y = spot_xz[0], -spot_xz[1]
+    rotated = (x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a))
+    return Setting(file, (90.0, 0.0, yaw_deg), (-rotated[0], -rotated[1], -floor_y), shadowless_above_m)
 
 
 def _fix_materials(stage, prim, layer):

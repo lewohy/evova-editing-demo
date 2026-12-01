@@ -22,8 +22,9 @@ the same motion meets the object's surface. Before and After differ only in the 
   start state (position, velocity, gear) is written after that update.
 - Robot scene: in a warehouse, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
   The warehouse is `data/robot/factory.usdz`, another Three.js USDZ export referenced the same way as the drive scene's
-  road (`robot_scene.BACKGROUND`): the robot stands in the aisle beside the shelving racks, so the racks show behind it
-  from the scene's cameras. Sunlight passes through its roof and draws the trusses as stripes on the floor, so meshes
+  road (`robot_scene.BACKGROUND`): the robot stands in the middle of the sorting area, on the floor between the first two
+  roller conveyors that branch off the main conveyor, turned so the main conveyor shows behind it from the scene's
+  cameras. Sunlight passes through its roof and draws the trusses as stripes on the floor, so meshes
   higher than 4 m (roof, trusses, ceiling lamps) cast no shadows. With the background the scene's gray floor is hidden
   (the ground plane still collides); without the file the scene shows the gray floor as before.
   The bins are the KLT asset scaled 1.7x in width and length so a boot and a glove fit side by side, and their mesh
