@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (1.4000000000000001, -1.1000000000000003, 0.9000000000000001)
-                double3 target = (0.3000000113680179, -1.1368018304480643e-8, 0.09999996873795192)
+                double3 position = (8.775366671470572, -3.8131040970929897, 7.948230855252488)
+                double3 target = (7.507573461887229, -3.267282104728751, 6.873624541114189)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -74,7 +74,7 @@ def Xform "World"
                 }
             )
             {
-                double3 xformOp:translate = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, -1000)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
 
                 def Xform "Align"
@@ -98,35 +98,6 @@ def Xform "World"
                         )
                         {
                         }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/raw/captured_pile/boot_splat_collider_72ec2385.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
                     }
 
                     def Xform "glove" (
@@ -142,83 +113,20 @@ def Xform "World"
                         )
                         {
                         }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/raw/captured_pile/glove_splat_collider_cd04796d.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
                     }
 
                     def Xform "tea_bottle" (
                         prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
                     )
                     {
-                        rel physics:filteredPairs = [
-                            </World/Franka/panda_hand>,
-                            </World/Franka/panda_leftfinger>,
-                            </World/Franka/panda_rightfinger>,
-                        ]
                         bool physics:kinematicEnabled = 1
                         matrix4d xformOp:transform = ( (0.9998815671416522, 0.00001580991859733484, -0.015388605539626317, 0), (-0.000048232515773109384, 0.9999976837255281, -0.002106524101911473, 0), (0.015388617104888359, 0.0021070167085211595, 0.9998792929293117, 0), (-0.07060716801231692, -0.0033368459064368203, 0.11650313532218774, 1) )
-                        uniform token[] xformOpOrder = ["xformOp:transform"]
+                        uniform token[] xformOpOrder = []
 
                         def "Splat" (
                             prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat.usdc@
                         )
                         {
-                        }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat_collider_c38bbeb1.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
                         }
                     }
                 }
@@ -232,7 +140,7 @@ def Xform "World"
                 }
             )
             {
-                double3 xformOp:translate = (0, 0, -1000)
+                double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
 
                 def Xform "Align"
@@ -247,9 +155,14 @@ def Xform "World"
                         prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
                     )
                     {
+                        rel physics:filteredPairs = [
+                            </World/Franka/panda_hand>,
+                            </World/Franka/panda_leftfinger>,
+                            </World/Franka/panda_rightfinger>,
+                        ]
                         bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (-0.012821642453442236, 0.005233430232037135, -0.9999041785313718, 0), (0.0002953834970821625, 0.9999864229256638, 0.0052300723038182974, 0), (0.9999178262208255, -0.00022829701316823723, -0.012822873536666318, 0), (0.0004469429523759616, 0.035600069361491744, -0.42314322190221276, 0.9999999999999999) )
-                        uniform token[] xformOpOrder = []
+                        matrix4d xformOp:transform = ( (-0.01282046640634093, 0.005234254690160101, -0.999904279127555, 0), (0.00029534415180779844, 0.9999865963241645, 0.005230897134890657, 0), (0.9999179314777468, -0.00022825322834911702, -0.012821519786982332, 0), (0.0004468349116464321, 0.03559999442640822, -0.4231434030546087, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
 
                         def "Splat" (
                             prepend references = @../data/robot/edited/captured_pile/boot_splat.usdc@
@@ -291,9 +204,14 @@ def Xform "World"
                         prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
                     )
                     {
+                        rel physics:filteredPairs = [
+                            </World/Franka/panda_hand>,
+                            </World/Franka/panda_leftfinger>,
+                            </World/Franka/panda_rightfinger>,
+                        ]
                         bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.287195252515572, 0.0037317100899671423, -0.9578648675537127, 0), (-0.006708050156813505, 0.9999760095837722, 0.0018845019332446313, 0), (0.9578487139126397, 0.0058841851403183786, 0.2872135850748036, 0), (0.009594819992078785, 0.03661204665686498, -0.6326090538203679, 1) )
-                        uniform token[] xformOpOrder = []
+                        matrix4d xformOp:transform = ( (0.2873793700251841, 0.003732114697204957, -0.957809536783442, 0), (-0.0067092561549150906, 0.9999755744754242, 0.0018833836912037173, 0), (0.9577932640409405, 0.005884944182086254, 0.2873972891837205, 0), (0.00963851053022291, 0.036612309622938426, -0.632620358662481, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
 
                         def "Splat" (
                             prepend references = @../data/robot/edited/captured_pile/glove_splat.usdc@
@@ -335,9 +253,14 @@ def Xform "World"
                         prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
                     )
                     {
+                        rel physics:filteredPairs = [
+                            </World/Franka/panda_hand>,
+                            </World/Franka/panda_leftfinger>,
+                            </World/Franka/panda_rightfinger>,
+                        ]
                         bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.016160910908352394, 0.0005474394883051491, -0.9998691673989893, 0), (0.013884777266880486, 0.9999035647325918, 0.0007718757096853112, 0), (0.9997733435620785, -0.013895435765811617, 0.016151572578118847, 0), (-0.22343255937308043, 0.03690511586038439, 0.6647517168943778, 0.9999999999999999) )
-                        uniform token[] xformOpOrder = []
+                        matrix4d xformOp:transform = ( (0.016465989106666218, 0.0005483194126330598, -0.9998641894226837, 0), (0.013881018098674166, 0.9999032798695413, 0.0007769348302174473, 0), (0.9997680846056298, -0.013891926773665197, 0.016456609457300465, 0), (-0.22347585874868875, 0.03690519294214181, 0.6647134697313674, 0.9999999999999999) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
 
                         def "Splat" (
                             prepend references = @../data/robot/edited/captured_pile/tea_bottle_splat.usdc@
@@ -399,11 +322,443 @@ def Xform "World"
         uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
     }
 
+    def Xform "Background" (
+        prepend references = @../data/robot/factory.usdz@</Root>
+    )
+    {
+        float3 xformOp:rotateXYZ = (90, 0, 90)
+        double3 xformOp:translate = (-18.6, 5.400000000000001, -2.25)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+        def "Materials" (
+            prepend references = @../data/robot/factory.usdz@</Materials>
+        )
+        {
+        }
+
+        over "Scenes"
+        {
+            over "Scene"
+            {
+                over "Object_1589"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1263>
+                }
+
+                over "Object_1590"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1264>
+                }
+
+                over "Object_1591"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1265>
+                }
+
+                over "Object_1592"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1266>
+                }
+
+                over "Object_1593"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1267>
+                }
+
+                over "Object_1594"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1268>
+                }
+
+                over "Object_1595"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1269>
+                }
+
+                over "Object_1596"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1270>
+                }
+
+                over "Object_1597"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1271>
+                }
+
+                over "Object_1598"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1272>
+                }
+
+                over "Object_1599"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1273>
+                }
+
+                over "Object_1600"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1274>
+                }
+
+                over "Object_1601"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1275>
+                }
+
+                over "Object_1602"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1276>
+                }
+
+                over "Object_1603"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1277>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1604"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1278>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1605"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1279>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1606"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1280>
+                }
+
+                over "Object_1607"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1281>
+                }
+
+                over "Object_1608"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1282>
+                }
+
+                over "Object_1609"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1283>
+                }
+
+                over "Object_1610"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1284>
+                }
+
+                over "Object_1611"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1285>
+                }
+
+                over "Object_1612"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1286>
+                }
+
+                over "Object_1613"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1287>
+                }
+
+                over "Object_1614"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1288>
+                }
+
+                over "Object_1615"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1289>
+                }
+
+                over "Object_1616"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1290>
+                }
+
+                over "Object_1617"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1291>
+                }
+
+                over "Object_1618"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1292>
+                }
+
+                over "Object_1619"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1293>
+                }
+
+                over "Object_1620"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1294>
+                }
+
+                over "Object_1621"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1295>
+                }
+
+                over "Object_1622"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1296>
+                }
+
+                over "Object_1623"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1297>
+                }
+
+                over "Object_1624"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1298>
+                }
+
+                over "Object_1625"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1299>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1626"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1300>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1627"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1301>
+                }
+
+                over "Object_1628"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1302>
+                }
+
+                over "Object_1629"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1303>
+                }
+
+                over "Object_1630"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1304>
+                }
+
+                over "Object_1631"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1305>
+                }
+
+                over "Object_1632"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1306>
+                }
+
+                over "Object_1633"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1307>
+                }
+
+                over "Object_1634"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1308>
+                }
+
+                over "Object_1635"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1309>
+                }
+
+                over "Object_1636"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1310>
+                }
+
+                over "Object_1637"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1311>
+                }
+
+                over "Object_1638"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1312>
+                }
+
+                over "Object_1639"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1313>
+                }
+
+                over "Object_1640"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1314>
+                }
+
+                over "Object_1641"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1315>
+                }
+
+                over "Object_1642"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1316>
+                }
+
+                over "Object_1643"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1317>
+                }
+
+                over "Object_1644"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1318>
+                }
+
+                over "Object_1645"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1319>
+                }
+
+                over "Object_1646"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1320>
+                }
+
+                over "Object_1647"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1321>
+                }
+
+                over "Object_1648"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1322>
+                }
+
+                over "Object_1649"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1323>
+                }
+
+                over "Object_1650"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1324>
+                }
+
+                over "Object_1651"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1325>
+                }
+
+                over "Object_1652"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1326>
+                }
+
+                over "Object_1653"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1327>
+                }
+
+                over "Object_1654"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1328>
+                }
+
+                over "Object_1655"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1329>
+                }
+
+                over "Object_1656"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1330>
+                }
+
+                over "Object_1657"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1331>
+                }
+
+                over "Object_1658"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1332>
+                }
+
+                over "Object_1659"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1333>
+                }
+
+                over "Object_1660"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1334>
+                }
+
+                over "Object_1661"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1335>
+                }
+
+                over "Object_1662"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1336>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+
+                over "Object_1663"
+                {
+                    rel material:binding = </World/Background/Materials/Material_1337>
+
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
+            }
+        }
+    }
+
     def Xform "GroundPlane" (
         prepend apiSchemas = ["MaterialBindingAPI"]
     )
     {
         rel material:binding = </World/Looks/EvovaGround>
+        token visibility = "invisible"
         quatf xformOp:orient = (1, 0, 0, 0)
         float3 xformOp:scale = (1, 1, 1)
         double3 xformOp:translate = (0, 0, 0)
@@ -598,6 +953,104 @@ def Xform "World"
                 float inputs:specular_level = 0
                 token outputs:out
             }
+        }
+    }
+
+    def Xform "Table"
+    {
+        def "Looks"
+        {
+            def Material "Top"
+            {
+                token outputs:surface.connect = </World/Table/Looks/Top/Shader.outputs:surface>
+
+                def Shader "Shader"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (0.33, 0.35, 0.37)
+                    float inputs:roughness = 0.5
+                    token outputs:surface
+                }
+            }
+
+            def Material "Frame"
+            {
+                token outputs:surface.connect = </World/Table/Looks/Frame/Shader.outputs:surface>
+
+                def Shader "Shader"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (0.08, 0.2, 0.42)
+                    float inputs:roughness = 0.5
+                    token outputs:surface
+                }
+            }
+        }
+
+        def Cube "Top" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Top>
+            double size = 1
+            float3 xformOp:scale = (1.3, 1.9, 0.05)
+            double3 xformOp:translate = (0.25, 0, -0.025)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg0" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Frame>
+            double size = 1
+            float3 xformOp:scale = (0.06, 0.06, 0.7)
+            double3 xformOp:translate = (-0.35000000000000003, -0.8999999999999999, -0.4)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Frame>
+            double size = 1
+            float3 xformOp:scale = (0.06, 0.06, 0.7)
+            double3 xformOp:translate = (-0.35000000000000003, 0.8999999999999999, -0.4)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg2" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Frame>
+            double size = 1
+            float3 xformOp:scale = (0.06, 0.06, 0.7)
+            double3 xformOp:translate = (0.85, -0.8999999999999999, -0.4)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg3" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Frame>
+            double size = 1
+            float3 xformOp:scale = (0.06, 0.06, 0.7)
+            double3 xformOp:translate = (0.85, 0.8999999999999999, -0.4)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Shelf" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Table/Looks/Frame>
+            double size = 1
+            float3 xformOp:scale = (1.2, 1.8, 0.05)
+            double3 xformOp:translate = (0.24999999999999997, 0, -0.6)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
         }
     }
 
@@ -916,9 +1369,9 @@ over "OmniverseKit_Persp" (
     float focalLength = 18.147562
     float focusDistance = 400
     custom uniform vector3d omni:kit:centerOfInterest = (-2.775557561562892e-17, 2.602085213965211e-16, -1.7492855684535902)
-    float3 xformOp:rotateXYZ = (62.785076, 9.541664e-15, 45)
+    float3 xformOp:rotateXYZ = (52.098087, 2.5444438e-14, 66.70671)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (1.4000000000000001, -1.1000000000000003, 0.9000000000000001)
+    double3 xformOp:translate = (8.775366671470572, -3.8131040970929897, 7.948230855252488)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
