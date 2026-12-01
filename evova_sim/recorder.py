@@ -12,10 +12,12 @@ GPU가 느리면 녹화가 오래 걸릴 뿐이고, 영상은 끊기지 않고 �
 시연 순서는 장면 모듈의 RECORD_STEPS ((제어판 버튼 키, 끝난 뒤 기다릴 초), ...)이고,
 버튼은 Shift + 클릭처럼 카메라 시나리오와 함께 누름. 시작 전에 장면의 Controls.before_record()로 처음 상태를 만듦.
 Load 버튼이 3DGS를 불러오는 동안은 찍지 않고, 다 불러온 화면부터 찍음.
-영상은 data/recordings/<장면>_<날짜시각>.mp4에 저장됨. 프레임 이미지는 파일로 남기지 않고 바로 인코딩함.
+Session이 시연 순서를 Load 버튼마다 나눠 variant마다 따로 찍음 (Session 참고).
+영상은 data/recordings/<장면>_<variant>_<날짜시각>.mp4에 저장됨. 프레임 이미지는 파일로 남기지 않고 바로 인코딩함.
 """
 
 import asyncio
+import builtins
 import ctypes
 import os
 import struct
@@ -37,7 +39,9 @@ FPS = 30
 SETTLE_UPDATES = 4
 LEAD_IN_S = 1.0  # 첫 버튼을 누르기 전에 찍는 시간
 # 누르는 동안 찍지 않는 버튼 (3DGS 불러오기). 다 불러온 뒤 기다리는 시간부터 찍음.
-UNRECORDED_KEYS = ("load_raw", "load_edited")
+# 녹화를 variant마다 나누는 버튼과 그 variant
+LOAD_VARIANTS = {"load_raw": "raw", "load_edited": "edited"}
+UNRECORDED_KEYS = tuple(LOAD_VARIANTS)
 STEP_TIMEOUT_S = 600.0  # 버튼 하나가 녹화 시간으로 이만큼 지나도 끝나지 않으면 녹화를 멈춤
 RECORDINGS_DIR = os.path.join("data", "recordings")
 ENCODER_EXTENSION = "omni.videoencoding"
@@ -61,6 +65,8 @@ HIDDEN_GUIDES = (
 CAPTURE_MAX_UPDATES = 10  # 창 화면을 요청한 뒤 이만큼 업데이트가 지나도 오지 않으면 실패로 봄
 MP4_UNKNOWN_DURATION = 0xFFFFFFFF  # 인코더가 프레임 수를 모를 때 남기는 길이 값
 MP4_HEADER_READ_BYTES = 64 * 1024  # moov는 파일 앞쪽 1KB 안에 있음
+SESSION_KEY = "_evova_record_session"
+REOPEN_SETTLE_UPDATES = 10  # 장면을 다시 연 뒤 Reset 전에 기다리는 업데이트 수
 
 
 def _encoder():
@@ -147,14 +153,16 @@ def format_duration(seconds):
 class Recorder:
     """녹화 한 번. panel은 scene_panel.Panel이고, press(key)로 버튼을 누르고 task로 진행 중인지 봄."""
 
-    def __init__(self, panel, steps, on_status, on_done):
+    def __init__(self, panel, steps, on_status, on_done, variant=None, stamp=None):
         self.panel = panel
         self.steps = list(steps)
         self.on_status = on_status
         self.on_done = on_done
         self.cancelled = False
+        self.error = None
         self.frames = 0
-        name = f"{panel.scene.NAME}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+        parts = [panel.scene.NAME, variant, stamp or time.strftime("%Y%m%d_%H%M%S")]
+        name = "_".join(p for p in parts if p) + ".mp4"
         self.path = os.path.join(panel.project_root, RECORDINGS_DIR, name)
         self._restore = []
 
@@ -275,7 +283,7 @@ class Recorder:
                 await self._capture()
                 self._status(state)
         except Exception as exc:  # noqa: BLE001 — 실패해도 찍은 데까지 저장하고 설정을 되돌림
-            error = str(exc)
+            error = self.error = str(exc)
             carb.log_error(f"[evova] Recording failed: {exc}")
         finally:
             self.encoder.finalize_encoding()
@@ -298,3 +306,95 @@ class Recorder:
             self.on_done(f"Record: stopped - {length} saved to {saved}")
         else:
             self.on_done(f"Record: done - {length} saved to {saved}")
+
+
+def current_session():
+    return getattr(builtins, SESSION_KEY, None)
+
+
+def split_passes(steps):
+    """시연 순서를 Load 버튼마다 나눔. [(variant 또는 None, 그 variant의 순서), ...]"""
+    passes = []
+    for key, hold in steps:
+        variant = LOAD_VARIANTS.get(key)
+        if variant or not passes:
+            passes.append((variant, []))
+        passes[-1][1].append((key, hold))
+    return passes
+
+
+class Session:
+    """Record 한 번. 시연 순서를 Load 버튼마다 나눠 variant마다 따로 찍고, 영상도 variant마다 하나씩 남김.
+
+    두 variant의 3DGS가 함께 GPU에 있으면 8 GB GPU에서 녹화 중에 3DGS가 검게 그려지다 사라짐.
+    땅 아래로 치운 3DGS도 GPU 메모리를 쓰고, 끈 3DGS를 같은 장면에서 다시 켜면 검게 그려짐.
+    그래서 variant마다 장면 파일을 다시 열고 다른 variant의 3DGS는 그리기 전에 끈 채, Reset부터 찍음.
+    다 찍거나 멈추면 장면 파일을 한 번 더 열어 두 3DGS를 모두 쓸 수 있게 되돌림.
+    reopen(variant)은 장면 파일을 다시 열고 새 제어판을 돌려줌 (scene_panel.reopen).
+    """
+
+    def __init__(self, panel, steps, reopen):
+        self.panel = panel
+        self.passes = split_passes(steps)
+        self.reopen = reopen
+        self.stamp = time.strftime("%Y%m%d_%H%M%S")
+        self.recorder = None
+        self.cancelled = False
+
+    def start(self):
+        setattr(builtins, SESSION_KEY, self)
+        asyncio.ensure_future(self._run())
+
+    def stop(self):
+        """지금 찍는 variant는 찍은 데까지 저장하고, 남은 variant는 찍지 않음."""
+        self.cancelled = True
+        if self.recorder:
+            self.recorder.stop()
+
+    async def _record(self, panel, variant, steps):
+        """한 variant를 Reset부터 찍음. 끝난 Recorder를 돌려줌."""
+        app = omni.kit.app.get_app()
+        finished = asyncio.get_event_loop().create_future()
+        rec = Recorder(
+            panel, steps, lambda text: panel.status("record", text), finished.set_result, variant, self.stamp
+        )
+        panel.cancel_task()
+        # 앞서 돌린 상태가 영상에 남지 않도록 Reset을 누른 상태에서 시작함
+        panel.on_reset()
+        self.recorder = panel.recorder = rec
+        try:
+            rec.start()
+        except Exception as exc:  # noqa: BLE001 — 시작에 실패하면 알리고 남은 variant를 찍지 않음
+            rec.error = str(exc)
+            finished.set_result(f"Record: failed to start ({exc})")
+        rec.result = await finished
+        self.recorder = panel.recorder = None
+        await app.next_update_async()
+        return rec
+
+    async def _run(self):
+        app = omni.kit.app.get_app()
+        results = []
+        reopened = False
+        try:
+            for variant, steps in self.passes:
+                if self.cancelled:
+                    break
+                if variant:
+                    self.panel = self.reopen(variant)
+                    reopened = True
+                    for _ in range(REOPEN_SETTLE_UPDATES):
+                        await app.next_update_async()
+                rec = await self._record(self.panel, variant, steps)
+                results.append(rec.result)
+                if rec.cancelled or rec.error:
+                    break
+        except Exception as exc:  # noqa: BLE001 — 실패해도 장면을 되돌리고 알림
+            results.append(f"Record: failed ({exc})")
+            carb.log_error(f"[evova] Recording failed: {exc}")
+        finally:
+            if getattr(builtins, SESSION_KEY, None) is self:
+                delattr(builtins, SESSION_KEY)
+            if reopened:
+                self.panel = self.reopen(None)
+            self.panel.status("record", " | ".join(results) or "Record: stopped")

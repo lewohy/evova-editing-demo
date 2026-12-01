@@ -79,7 +79,8 @@ CAMERA_BUTTON_STYLE = {"border_width": 1, "border_color": 0x8020A0E0, "border_ra
 CAMERA_BUTTON_TOOLTIP = "Shift+Click: run with its camera scenario\nCtrl+Right-click: edit its camera scenario"
 RECORD_KEY = "record"
 RECORD_TOOLTIP = (
-    "Render the demo sequence frame by frame into an MP4 (not real time).\n"
+    "Render the demo sequence frame by frame into an MP4 per variant (Raw, then Edited; not real time).\n"
+    "Reopens the saved scene file for each, so unsaved changes are dropped.\n"
     "Click again to stop and keep what was recorded."
 )
 
@@ -168,6 +169,23 @@ def open_demo(project_root, name):
         context.get_stage_event_stream().create_subscription_to_pop(on_stage_event, name="evova open scene"),
     )
     omni.kit.window.file.open_stage(path)
+
+
+def reopen(project_root, name, variant=None):
+    """장면 파일을 저장된 상태로 다시 열고 제어판을 띄움 (녹화용). 묻지 않고 지금의 변경을 버림.
+
+    variant가 있으면 다른 variant의 3DGS는 그리기 전에 꺼서 GPU에 올리지 않음.
+    """
+    close()
+    # 재생 중에 장면을 바꾸지 않도록 바로 멈춤
+    timeline = omni.timeline.get_timeline_interface()
+    timeline.stop()
+    timeline.commit()
+    context = omni.usd.get_context()
+    context.open_stage(scene_path(project_root, name))
+    if variant:
+        splat_target.unload_other_variants(context.get_stage(), variant)
+    return show(project_root, name)
 
 
 def _create_scene_file(project_root, scene, path):
@@ -352,26 +370,18 @@ class Panel:
     # --- 녹화 ---
 
     def on_record(self):
-        """Reset한 뒤 장면의 시연 순서(RECORD_STEPS)를 처음부터 녹화함. 녹화 중에 누르면 멈추고 찍은 데까지 저장함."""
-        if self.recorder:
-            self.recorder.stop()
+        """장면의 시연 순서(RECORD_STEPS)를 variant마다 따로 처음부터 녹화함 (recorder.Session).
+
+        녹화 중에 누르면 멈추고 찍은 데까지 저장함.
+        """
+        session = recorder.current_session()
+        if session:
+            session.stop()
             self.status("record", "Record: stopping...")
             return
         self.cancel_task()
-        # 앞서 돌린 상태가 영상에 남지 않도록 Reset을 누른 상태에서 시작함
-        self.on_reset()
-
-        def done(text):
-            self.recorder = None
-            self.status("record", text)
-
-        self.recorder = recorder.Recorder(self, self.scene.RECORD_STEPS, lambda text: self.status("record", text), done)
-        try:
-            self.recorder.start()
-        except Exception as exc:  # noqa: BLE001 — 시작에 실패하면 알리고 버튼을 다시 풂
-            self.recorder = None
-            self.status("record", f"Record: failed to start ({exc})")
-            return
+        project_root, name = self.project_root, self.scene.NAME
+        recorder.Session(self, self.scene.RECORD_STEPS, lambda variant: reopen(project_root, name, variant)).start()
         self.status("record", "Record: starting...")
 
     # --- 진행 막대 ---

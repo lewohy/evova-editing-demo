@@ -79,8 +79,14 @@ the same motion meets the object's surface. Before and After differ only in the 
   Camera scenarios per panel button live in `scenes/<scene>_camera_scenarios.json` (format in `evova_sim/camera_scenarios.py`).
   Edit them in the `EVOVA Camera` window (Ctrl+Right-click a framed panel button). Script calls in a scenario
   refer to names registered in `director.scripts` (`scene_panel.py` and each scene's `Controls.scripts`).
-  The panel's `Record` button (`evova_sim/recorder.py`) resets the scene, then presses the scene's `RECORD_STEPS`
-  buttons with their camera scenarios and renders the run frame by frame into `data/recordings/<scene>_<time>.mp4`.
+  The panel's `Record` button (`evova_sim/recorder.py`) records each variant on its own: it splits the scene's
+  `RECORD_STEPS` at each Load button, and for each part reopens the saved scene file (unsaved changes are dropped),
+  deactivates the other variant's 3DGS prims in the session layer before the first frame is drawn, resets the scene,
+  then presses that part's buttons with their camera scenarios and renders the run frame by frame into
+  `data/recordings/<scene>_<variant>_<time>.mp4`. At the end it reopens the scene file once more.
+  This keeps only one variant's 3DGS on the GPU: a parked 3DGS still uses GPU memory, and with both on the 8 GB work
+  PC the 3DGS rendered black and then disappeared while recording. A 3DGS that was deactivated and activated again in
+  the same stage also renders black, so only reopening the file brings the other variant back.
   Frames are not recorded while a Load button runs, so the video starts on the loaded 3DGS. It is not real time: each
   frame moves the timeline (with auto update off, so physics steps follow it) and `demo_clock` forward by 1/30 s, then
   hands the whole Isaac Sim window (viewport, panels and other windows) to the encoder, at the window's size; for a

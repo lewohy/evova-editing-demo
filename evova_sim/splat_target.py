@@ -125,6 +125,19 @@ def splat_paths(stage, variant):
     return [str(c.GetPath().AppendChild(SPLAT_PRIM_NAME)) for c in align.GetChildren() if c.GetChild(SPLAT_PRIM_NAME)]
 
 
+def unload_other_variants(stage, variant):
+    """variant가 아닌 3DGS prim을 세션 레이어에서 끔 (녹화용).
+
+    장면을 연 직후 첫 프레임을 그리기 전에 부르면 그 3DGS는 GPU에 올라가지 않음.
+    같은 장면에서 다시 켜면 렌더러가 검게 그리므로, 되돌릴 때는 장면 파일을 다시 엶.
+    Load와 Build가 물체 prim을 다시 정의하므로 3DGS prim만 끄고 그 위 prim은 둠.
+    """
+    paths = [path for v in VARIANTS if v != variant for path in splat_paths(stage, v)]
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        for path in paths:
+            stage.GetPrimAtPath(path).SetActive(False)
+
+
 def object_paths(stage, variant):
     """물체 묶음의 물체 prim 경로들 (물체 이름 순). ply 하나만 불렸으면 빈 목록."""
     parents = (str(Sdf.Path(p).GetParentPath()) for p in splat_paths(stage, variant))
