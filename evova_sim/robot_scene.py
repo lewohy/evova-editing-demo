@@ -3,6 +3,8 @@
 더미는 물체 묶음(splat_target 참고)이고, 물체마다 3DGS와 충돌체가 따로 있음.
 물체 정보(분류, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 분류함, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
+data/robot/factory.usdz가 있으면 공장 창고를 배경으로 두고(evova_sim/background.py), 로봇 자리는 선반 옆 통로임.
+배경은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함. 배경이 없으면 어두운 회색 바닥을 보임.
 
 Sort는 지금 보이는 variant의 충돌체 표면으로 물체마다 집을 곳을 정함 (grasp.plan).
 로봇은 충돌체를 물체로 알고 움직이므로, raw 충돌체가 틀리면 집을 곳도 틀림.
@@ -31,7 +33,17 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 
-from . import camera_scenarios, capture_pile, grasp, robot_arm, sample_splat, scene_base, splat_collider, splat_target
+from . import (
+    background,
+    camera_scenarios,
+    capture_pile,
+    grasp,
+    robot_arm,
+    sample_splat,
+    scene_base,
+    splat_collider,
+    splat_target,
+)
 
 NAME = "robot"
 TITLE = "Robot Scene Demo"
@@ -54,6 +66,16 @@ SITE = splat_target.Site(
     collider_downsample_m=0.008,
 )
 PHYSICS_STEPS_PER_SECOND = 120
+# 배경 (다른 툴에서 만든 공장 창고). 파일은 Y 위이고 바닥 높이가 1.5임.
+# 파일의 Y를 Z로 돌리고, 선반 옆 통로(파일 x = -5.5, z = 9)를 원점에, 바닥을 높이 0에 맞춤.
+# 카메라가 +X, -Y 쪽에서 보므로 로봇 뒤로 선반이 보임.
+# 해가 지붕을 지나 들어와 철골 그림자가 줄무늬로 지므로, 4m보다 높이 뜬 메시는 그림자를 만들지 않게 함.
+BACKGROUND = background.Setting(
+    file=os.path.join("data", "robot", "factory.usdz"),
+    rotate_xyz_deg=(90.0, 0.0, 0.0),
+    translate=(5.5, 9.0, -1.5),
+    shadowless_above_m=4.0,
+)
 # 흰 로봇이 잘 보이도록 바닥은 어두운 무광 회색으로 두고, 흰색이 날아가지 않게 조명을 주행 장면보다 낮춤
 GROUND_COLOR = (0.05, 0.055, 0.065)
 LIGHT_EXPOSURE = -2.0
@@ -242,7 +264,9 @@ def build(stage, project_root, keep=()):
     scene_base.add_sun(stage, intensity=SUN_INTENSITY)
     physics = scene_base.add_physics_scene(stage)
     PhysxSchema.PhysxSceneAPI.Apply(physics).CreateTimeStepsPerSecondAttr(PHYSICS_STEPS_PER_SECOND)
-    scene_base.add_ground(stage, visible=True, matte_color=GROUND_COLOR)
+    # 배경이 있으면 배경 바닥이 보이고, 회색 바닥은 겹쳐 깜빡이지 않게 숨김
+    has_background = background.build(stage, project_root, BACKGROUND)
+    scene_base.add_ground(stage, visible=not has_background, matte_color=GROUND_COLOR)
     robot = UsdGeom.Xform.Define(stage, ROBOT_PATH).GetPrim()
     robot.GetReferences().AddReference(scene_base.asset_url(FRANKA_ASSET))
     robot_arm.Arm(stage, ROBOT_PATH).set_pose(robot_arm.HOME)

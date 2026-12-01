@@ -225,7 +225,6 @@ def Xform "World"
             }
 
             def Xform "edited" (
-                active = false
                 customData = {
                     dictionary evova = {
                         string splatName = "captured_pile"

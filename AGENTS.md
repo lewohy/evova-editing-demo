@@ -6,10 +6,11 @@ the same motion meets the object's surface. Before and After differ only in the 
 
 - Drive scene: on a scripted two-lane road, a vehicle drives in the left lane past a 3DGS car parked in the right lane.
   The background is visual only. When `data/drive/road.usdz` exists (made in another tool, a Three.js USDZ export),
-  Reset references it (`evova_sim/road_asset.py`): it turns the file's Y-up, Z-forward axes to the scene's Z-up,
-  X-forward axes, puts the file's road top at height 0, and fixes the export in the scene without changing the file
-  (material bindings that point outside the referenced `/Root`, flat colors kept only in `displayColor`, and the sky
-  hemisphere casting shadows over everything). A new export saved under the same name is picked up by the next Reset.
+  Reset references it (`evova_sim/background.py`, placed by `drive_scene.BACKGROUND`): it turns the file's Y-up,
+  Z-forward axes to the scene's Z-up, X-forward axes, puts the file's road top at height 0, and fixes the export in the
+  scene without changing the file (material bindings that point outside the referenced `/Root`, flat colors kept only
+  in `displayColor`, and the sky hemisphere casting shadows over everything). A new export saved under the same name is
+  picked up by the next Reset.
   Without the file, Reset builds a road in code (`evova_sim/road.py`: asphalt, curbs, brick sidewalks, plain ground,
   street lamps) from Isaac Sim asset-server materials, so that needs the network. Both use the same lights, a plain
   sky dome and a weak sun: a strong distant light washes out the ground textures, so the scene has no default light.
@@ -19,7 +20,12 @@ the same motion meets the object's surface. Before and After differ only in the 
   (`vehicle_drive.DRIVE_GEAR`): the automatic gearbox starts in first gear and takes 2 s per shift.
   Isaac Sim applies `timeline.stop()` on the next update and then restores the stage values from before Play, so the
   start state (position, velocity, gear) is written after that update.
-- Robot scene: at a recycling yard, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
+- Robot scene: in a warehouse, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
+  The warehouse is `data/robot/factory.usdz`, another Three.js USDZ export referenced the same way as the drive scene's
+  road (`robot_scene.BACKGROUND`): the robot stands in the aisle beside the shelving racks, so the racks show behind it
+  from the scene's cameras. Sunlight passes through its roof and draws the trusses as stripes on the floor, so meshes
+  higher than 4 m (roof, trusses, ceiling lamps) cast no shadows. With the background the scene's gray floor is hidden
+  (the ground plane still collides); without the file the scene shows the gray floor as before.
   The bins are the KLT asset scaled 1.7x in width and length so a boot and a glove fit side by side, and their mesh
   collides as is (the asset approximates it by its bounding box, which made the hand stop on the rim). The robot
   puts each object so the middle of its footprint lands on a spot in the bin, turning it so it fits inside the walls.
