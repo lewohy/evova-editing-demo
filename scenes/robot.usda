@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (1.212244860292233, -0.403126603330211, 0.8216735988051734)
-                double3 target = (0.5043636690825228, 0.005568792968988434, 0.1358012862081528)
+                double3 position = (1.4000000000000001, -1.1000000000000003, 0.9000000000000001)
+                double3 target = (0.3000000113680179, -1.1368018304480643e-8, 0.09999996873795192)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -24,7 +24,17 @@
             string authoring_layer = "./robot.usda"
         }
         dictionary renderSettings = {
+            double "rtx:directLighting:sampledLighting:maxRayUnexposedIntensity" = 6399.9990234375
             int "rtx:externalFrameCounter" = 89
+            double "rtx:indirectDiffuse:maxRayUnexposedIntensity" = 6399.9990234375
+            double "rtx:pathtracing:fireflyFilter:maxPerEmissiveUnexposedIntensity" = 3199.99951171875
+            double "rtx:pathtracing:fireflyFilter:maxUnexposedIntensityPerSample" = 3199.99951171875
+            double "rtx:pathtracing:fireflyFilter:maxUnexposedIntensityPerSampleDiffuse" = 3199.99951171875
+            double "rtx:raytracing:inscattering:maxRTSampleUnexposedIntensity" = 204799.96875
+            double "rtx:rtpt:fireflyFilter:maxPerEmissiveUnexposedIntensity" = 3199.99951171875
+            double "rtx:rtpt:fireflyFilter:maxUnexposedIntensityPerSample" = 3199.99951171875
+            double "rtx:rtpt:fireflyFilter:maxUnexposedIntensityPerSampleDiffuse" = 3199.99951171875
+            double "rtx:translucency:maxRayUnexposedIntensity" = 19199.998046875
         }
     }
     defaultPrim = "World"
@@ -42,6 +52,345 @@ def Xform "World"
     )
     {
         uint physxScene:timeStepsPerSecond = 120
+    }
+
+    def Xform "SplatSlot"
+    {
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        double3 xformOp:translate = (0.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+        def Xform "Target" (
+            active = true
+        )
+        {
+            uniform token[] xformOpOrder = []
+
+            def Xform "raw" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "captured_pile"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = 90
+                    float xformOp:rotateZ = 0
+                    float3 xformOp:scale = (1, 1, 1)
+                    double3 xformOp:translate:center = (-0, -0, -0)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def Xform "boot" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (0.9998616073539913, 0.00419357976133079, -0.016099066941470744, 0), (-0.004147108290805166, 0.9999868941713819, 0.0029189301961099093, 0), (0.016111102108192096, -0.0028517616607104256, 0.9998658945478011, 0), (-0.011335687047258458, -0.004253188855864891, -0.09672598108001028, 1) )
+                        uniform token[] xformOpOrder = []
+
+                        def "Splat" (
+                            prepend references = @../data/robot/raw/captured_pile/boot_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/raw/captured_pile/boot_splat_collider_72ec2385.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+
+                    def Xform "glove" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (0.9583460495458468, 0.054846790178194604, 0.280293231540859, 0), (-0.07743476438840871, 0.9945261738037, 0.07015054249247327, 0), (-0.27491168157712825, -0.08893295373047153, 0.9573476007739883, 0), (0.3451800399648295, 0.10422995085174701, -0.4489793715195145, 1) )
+                        uniform token[] xformOpOrder = []
+
+                        def "Splat" (
+                            prepend references = @../data/robot/raw/captured_pile/glove_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/raw/captured_pile/glove_splat_collider_cd04796d.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+
+                    def Xform "tea_bottle" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        rel physics:filteredPairs = [
+                            </World/Franka/panda_hand>,
+                            </World/Franka/panda_leftfinger>,
+                            </World/Franka/panda_rightfinger>,
+                        ]
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (0.9998815671416522, 0.00001580991859733484, -0.015388605539626317, 0), (-0.000048232515773109384, 0.9999976837255281, -0.002106524101911473, 0), (0.015388617104888359, 0.0021070167085211595, 0.9998792929293117, 0), (-0.07060716801231692, -0.0033368459064368203, 0.11650313532218774, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                        def "Splat" (
+                            prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat_collider_c38bbeb1.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "edited" (
+                active = false
+                customData = {
+                    dictionary evova = {
+                        string splatName = "captured_pile"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, -1000)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = 90
+                    float xformOp:rotateZ = 0
+                    float3 xformOp:scale = (1, 1, 1)
+                    double3 xformOp:translate:center = (-0, -0, -0)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def Xform "boot" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (-0.012821642453442236, 0.005233430232037135, -0.9999041785313718, 0), (0.0002953834970821625, 0.9999864229256638, 0.0052300723038182974, 0), (0.9999178262208255, -0.00022829701316823723, -0.012822873536666318, 0), (0.0004469429523759616, 0.035600069361491744, -0.42314322190221276, 0.9999999999999999) )
+                        uniform token[] xformOpOrder = []
+
+                        def "Splat" (
+                            prepend references = @../data/robot/edited/captured_pile/boot_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/edited/captured_pile/boot_splat_collider_ab2e648e.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+
+                    def Xform "glove" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (0.287195252515572, 0.0037317100899671423, -0.9578648675537127, 0), (-0.006708050156813505, 0.9999760095837722, 0.0018845019332446313, 0), (0.9578487139126397, 0.0058841851403183786, 0.2872135850748036, 0), (0.009594819992078785, 0.03661204665686498, -0.6326090538203679, 1) )
+                        uniform token[] xformOpOrder = []
+
+                        def "Splat" (
+                            prepend references = @../data/robot/edited/captured_pile/glove_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/edited/captured_pile/glove_splat_collider_742523e8.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+
+                    def Xform "tea_bottle" (
+                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
+                    )
+                    {
+                        bool physics:kinematicEnabled = 1
+                        matrix4d xformOp:transform = ( (0.016160910908352394, 0.0005474394883051491, -0.9998691673989893, 0), (0.013884777266880486, 0.9999035647325918, 0.0007718757096853112, 0), (0.9997733435620785, -0.013895435765811617, 0.016151572578118847, 0), (-0.22343255937308043, 0.03690511586038439, 0.6647517168943778, 0.9999999999999999) )
+                        uniform token[] xformOpOrder = []
+
+                        def "Splat" (
+                            prepend references = @../data/robot/edited/captured_pile/tea_bottle_splat.usdc@
+                        )
+                        {
+                        }
+
+                        def "Collider" (
+                            active = true
+                            prepend references = @../data/robot/edited/captured_pile/tea_bottle_splat_collider_d13e938c.usdc@
+                        )
+                        {
+                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                            over "Mesh" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                uniform bool doubleSided = 1
+                                rel material:binding = </World/Looks/EvovaCollider>
+                                bool primvars:doNotCastShadows = 1
+                            }
+
+                            over "Wire" (
+                                prepend apiSchemas = ["MaterialBindingAPI"]
+                            )
+                            {
+                                rel material:binding = </World/Looks/EvovaColliderWire>
+                                bool primvars:doNotCastShadows = 1
+                                float[] widths = [0.0006] (
+                                    interpolation = "constant"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        def Cube "Marker" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Looks/EvovaSlotMarker>
+            bool primvars:doNotCastShadows = 1
+            double size = 1
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.48, 0.42, 0.05)
+            double3 xformOp:translate = (0, 0, 0.025)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
     }
 
     def DistantLight "Sun"
@@ -259,166 +608,114 @@ def Xform "World"
     {
         over "panda_link0"
         {
-            vector3f physics:angularVelocity = (0, 0, 0)
-            vector3f physics:velocity = (0, 0, 0)
-            quatf xformOp:orient = (1, 0, 0, 0)
-            float3 xformOp:translate = (-2.3841857e-9, 2.9802322e-10, 2.3841856e-8)
-
             over "panda_joint1" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = 0
                 float state:angular:physics:position = 0
-                float state:angular:physics:velocity = -0.08650685
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link1"
         {
-            vector3f physics:angularVelocity = (-1.2933507e-8, 3.969217e-19, -0.08650685)
-            vector3f physics:velocity = (0, 0, 0)
-            quatf xformOp:orient = (1, 2.1369255e-11, 7.574782e-9, 0.00015055809)
-            float3 xformOp:translate = (-2.3841853e-9, 2.9802322e-10, 0.33300006)
-
             over "panda_joint2" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = -45
                 float state:angular:physics:position = -45
-                float state:angular:physics:velocity = -0.46070683
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link2"
         {
-            vector3f physics:angularVelocity = (0.00013833515, -0.46070704, -0.086506784)
-            vector3f physics:velocity = (0, 0, 0)
-            quatf xformOp:orient = (0.653539, -0.6534577, -0.27017227, -0.2699755)
-            float3 xformOp:translate = (-2.3841853e-9, 2.9802322e-10, 0.33300006)
-
             over "panda_joint3" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = 0
                 float state:angular:physics:position = 0
-                float state:angular:physics:velocity = -0.026105627
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link3"
         {
-            vector3f physics:angularVelocity = (0.01856887, -0.46070084, -0.10499512)
-            vector3f physics:velocity = (-0.0017996085, 0.00033629563, -0.001793875)
-            quatf xformOp:orient = (0.92418617, 0.000040151244, -0.38194218, 0.00018100774)
-            float3 xformOp:translate = (-0.22308691, -0.00006708101, 0.556804)
-
             over "panda_joint4" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = -135
                 float state:angular:physics:position = -135
-                float state:angular:physics:velocity = 0.11351955
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link4"
         {
-            vector3f physics:angularVelocity = (0.018610418, -0.5742198, -0.104987845)
-            vector3f physics:velocity = (-0.0022678953, 0.00021035009, -0.0013240667)
-            quatf xformOp:orient = (0.49960738, 0.4993924, 0.5005747, -0.50042444)
-            float3 xformOp:translate = (-0.16465712, -0.000042016054, 0.6150466)
-
             over "panda_joint5" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = 0
                 float state:angular:physics:position = 0
-                float state:angular:physics:velocity = 0.012340265
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link5"
         {
-            vector3f physics:angularVelocity = (0.030950656, -0.5742152, -0.105011515)
-            vector3f physics:velocity = (-0.00308706, -0.00052013126, 0.0025260155)
-            quatf xformOp:orient = (0.70639956, -0.0001672493, 0.70781326, 0.0000910415)
-            float3 xformOp:translate = (0.2195068, 0.000103499784, 0.6967785)
-
             over "panda_joint6" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = 90
                 float state:angular:physics:position = 90
-                float state:angular:physics:velocity = -0.010078043
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_link6"
         {
-            vector3f physics:angularVelocity = (0.030946981, -0.5641369, -0.10501258)
-            vector3f physics:velocity = (-0.00308706, -0.00052013126, 0.0025260155)
-            quatf xformOp:orient = (0.70714456, 0.7070683, 0.00082336855, -0.0005651734)
-            float3 xformOp:translate = (0.2195068, 0.000103499784, 0.6967785)
-
             over "panda_joint7" (
                 prepend apiSchemas = ["PhysicsJointStateAPI:angular"]
             )
             {
                 float drive:angular:physics:targetPosition = 45
                 float state:angular:physics:position = 45
-                float state:angular:physics:velocity = -0.067989066
+                float state:angular:physics:velocity = 0
             }
         }
 
         over "panda_hand"
         {
-            vector3f physics:angularVelocity = (0.031074665, -0.56412935, -0.037023634)
-            vector3f physics:velocity = (-0.0020318688, -0.0006231675, 0.0033904957)
-            quatf xformOp:orient = (0.000053922904, 0.9999995, 0.00006372722, -0.0009817546)
-            float3 xformOp:translate = (0.30729645, 0.00012411596, 0.58960587)
-
             over "panda_finger_joint1"
             {
                 float drive:linear:physics:targetPosition = 0.04
-                float state:linear:physics:position = 0.039999925
-                float state:linear:physics:velocity = -5.1384586e-7
+                float state:linear:physics:position = 0
+                float state:linear:physics:velocity = 0
             }
 
             over "panda_finger_joint2"
             {
-                float state:linear:physics:position = 0.039999925
-                float state:linear:physics:velocity = -5.13846e-7
+                float state:linear:physics:position = 0
+                float state:linear:physics:velocity = 0
             }
         }
 
         over "panda_link7"
         {
-            vector3f physics:angularVelocity = (0.031074665, -0.56412935, -0.037023634)
-            vector3f physics:velocity = (-0.0030853741, -0.00068132934, 0.0033924885)
-            quatf xformOp:orient = (0.00042549727, 0.9239034, -0.38262448, -0.0008864668)
-            float3 xformOp:translate = (0.30750653, 0.00013561985, 0.6966057)
         }
 
         over "panda_leftfinger"
         {
-            vector3f physics:angularVelocity = (0.031074665, -0.56412935, -0.037023634)
-            vector3f physics:velocity = (-0.0014827626, -0.00059091486, 0.003367764)
-            quatf xformOp:orient = (0.00005392288, 0.9999995, 0.000063752246, -0.0009817546)
-            float3 xformOp:translate = (0.3071869, -0.039882116, 0.5312103)
         }
 
         over "panda_rightfinger"
         {
-            vector3f physics:angularVelocity = (0.031074665, -0.56412935, -0.037023634)
-            vector3f physics:velocity = (-0.0014309834, -0.0005919315, 0.0034110597)
-            quatf xformOp:orient = (0.00005392293, 0.9999995, 0.00006370219, -0.0009817546)
-            float3 xformOp:translate = (0.30717668, 0.040117733, 0.5312017)
         }
     }
 
@@ -508,339 +805,6 @@ def Xform "World"
             }
         }
     }
-
-    def Xform "SplatSlot"
-    {
-        float3 xformOp:rotateXYZ = (0, 0, 0)
-        double3 xformOp:translate = (0.5, 0, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-
-        def Xform "Target" (
-            active = true
-        )
-        {
-            uniform token[] xformOpOrder = []
-
-            def Xform "raw" (
-                customData = {
-                    dictionary evova = {
-                        string splatName = "captured_pile"
-                    }
-                }
-            )
-            {
-                double3 xformOp:translate = (0, 0, -1000)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = 90
-                    float xformOp:rotateZ = 0
-                    float3 xformOp:scale = (1, 1, 1)
-                    double3 xformOp:translate:center = (-0, -0, -0)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def Xform "boot" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.9998616073539913, 0.00419357976133079, -0.016099066941470744, 0), (-0.004147108290805166, 0.9999868941713819, 0.0029189301961099093, 0), (0.016111102108192096, -0.0028517616607104256, 0.9998658945478011, 0), (-0.011335687047258458, -0.004253188855864891, -0.09672598108001028, 1) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/raw/captured_pile/boot_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = false
-                            prepend references = @../data/robot/raw/captured_pile/boot_splat_collider_d4d6e539.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-
-                    def Xform "glove" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.9583460495458468, 0.054846790178194604, 0.280293231540859, 0), (-0.07743476438840871, 0.9945261738037, 0.07015054249247327, 0), (-0.27491168157712825, -0.08893295373047153, 0.9573476007739883, 0), (0.3451800399648295, 0.10422995085174701, -0.4489793715195145, 1) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/raw/captured_pile/glove_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = false
-                            prepend references = @../data/robot/raw/captured_pile/glove_splat_collider_742523e8.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-
-                    def Xform "tea_bottle" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.9995864493208714, -0.0009057424883321966, 0.028742471521095617, 0), (0.0007866264431807767, 0.9999911277384439, 0.0041552900369567275, 0), (-0.028745929819309842, -0.004130961956553359, 0.9995782749428408, 0), (-0.05244517678869853, -0.002541536304917026, 0.09121540983980601, 1.0000000000000002) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = false
-                            prepend references = @../data/robot/raw/captured_pile/tea_bottle_splat_collider_0932be7b.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            def Xform "edited" (
-                customData = {
-                    dictionary evova = {
-                        string splatName = "captured_pile"
-                    }
-                }
-            )
-            {
-                double3 xformOp:translate = (0, 0, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = 90
-                    float xformOp:rotateZ = 0
-                    float3 xformOp:scale = (1, 1, 1)
-                    double3 xformOp:translate:center = (-0, -0, -0)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def Xform "boot" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (-0.012821642453442236, 0.005233430232037135, -0.9999041785313718, 0), (0.0002953834970821625, 0.9999864229256638, 0.0052300723038182974, 0), (0.9999178262208255, -0.00022829701316823723, -0.012822873536666318, 0), (0.0004469429523759616, 0.035600069361491744, -0.42314322190221276, 0.9999999999999999) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/edited/captured_pile/boot_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/edited/captured_pile/boot_splat_collider_ab2e648e.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0005999998] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-
-                    def Xform "glove" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.287195252515572, 0.0037317100899671423, -0.9578648675537127, 0), (-0.006708050156813505, 0.9999760095837722, 0.0018845019332446313, 0), (0.9578487139126397, 0.0058841851403183786, 0.2872135850748036, 0), (0.009594819992078785, 0.03661204665686498, -0.6326090538203679, 1) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/edited/captured_pile/glove_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/edited/captured_pile/glove_splat_collider_742523e8.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006000001] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-
-                    def Xform "tea_bottle" (
-                        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsFilteredPairsAPI"]
-                    )
-                    {
-                        bool physics:kinematicEnabled = 1
-                        matrix4d xformOp:transform = ( (0.016160910908352394, 0.0005474394883051491, -0.9998691673989893, 0), (0.013884777266880486, 0.9999035647325918, 0.0007718757096853112, 0), (0.9997733435620785, -0.013895435765811617, 0.016151572578118847, 0), (-0.22343255937308043, 0.03690511586038439, 0.6647517168943778, 0.9999999999999999) )
-                        uniform token[] xformOpOrder = []
-
-                        def "Splat" (
-                            prepend references = @../data/robot/edited/captured_pile/tea_bottle_splat.usdc@
-                        )
-                        {
-                        }
-
-                        def "Collider" (
-                            active = true
-                            prepend references = @../data/robot/edited/captured_pile/tea_bottle_splat_collider_d13e938c.usdc@
-                        )
-                        {
-                            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-                            uniform token[] xformOpOrder = ["xformOp:transform"]
-
-                            over "Mesh" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                uniform bool doubleSided = 1
-                                rel material:binding = </World/Looks/EvovaCollider>
-                                bool primvars:doNotCastShadows = 1
-                            }
-
-                            over "Wire" (
-                                prepend apiSchemas = ["MaterialBindingAPI"]
-                            )
-                            {
-                                rel material:binding = </World/Looks/EvovaColliderWire>
-                                bool primvars:doNotCastShadows = 1
-                                float[] widths = [0.0006] (
-                                    interpolation = "constant"
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        def Cube "Marker" (
-            prepend apiSchemas = ["MaterialBindingAPI"]
-        )
-        {
-            rel material:binding = </World/Looks/EvovaSlotMarker>
-            bool primvars:doNotCastShadows = 1
-            double size = 1
-            token visibility = "invisible"
-            float3 xformOp:scale = (0.48, 0.42, 0.05)
-            double3 xformOp:translate = (0, 0, 0.025)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-    }
 }
 
 def "Render" (
@@ -887,7 +851,7 @@ def "Render" (
                 color3f omni:rtx:rt:ambientLight:color = (0.1, 0.1, 0.1)
                 bool omni:rtx:rt:demoire = 0
                 float omni:rtx:rt:directLighting:maxRayUnexposedIntensity = 6399.999
-                bool omni:rtx:rt:ecoMode:enabled = 0
+                bool omni:rtx:rt:ecoMode:enabled
                 float omni:rtx:rt:indirectdiffuse:maxRayUnexposedIntensity = 6399.999
                 float omni:rtx:rt:inscattering:maxRTSampleUnexposedIntensity = 204799.97
                 bool omni:rtx:rt:lightcache:spatialCache:dontResolveConflicts = 1
@@ -953,9 +917,9 @@ over "OmniverseKit_Persp" (
     float focalLength = 18.147562
     float focusDistance = 400
     custom uniform vector3d omni:kit:centerOfInterest = (-2.775557561562892e-17, 2.602085213965211e-16, -1.7492855684535902)
-    float3 xformOp:rotateXYZ = (50, 3.1805547e-15, 60)
+    float3 xformOp:rotateXYZ = (62.785076, 9.541664e-15, 45)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (1.212244860292233, -0.403126603330211, 0.8216735988051734)
+    double3 xformOp:translate = (1.4000000000000001, -1.1000000000000003, 0.9000000000000001)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 

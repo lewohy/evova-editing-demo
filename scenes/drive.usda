@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (58.8, 1.1000000000000014, 1.2999999999999994)
-                double3 target = (60.2722136063334, -1.2027990443203898, 0.926230473682128)
+                double3 position = (47.99999999999999, -7.999999999999998, 4)
+                double3 target = (57.49999990168493, 0.5000003527031218, 0.8000006449948667)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -19,6 +19,11 @@
                 double radius = 5
             }
             string boundCamera = "/OmniverseKit_Persp"
+        }
+        dictionary metricsAssembler = {
+            dictionary "/World/_______2_____________________mesh" = {
+            }
+            int version = 1
         }
         dictionary omni_layer = {
             string authoring_layer = "./drive.usda"
@@ -50,11 +55,114 @@ def Xform "World"
         uniform token physxVehicleContext:verticalAxis = "posZ"
     }
 
-    def DistantLight "Sun"
+    def Xform "SplatSlot"
     {
-        float inputs:intensity = 1000
-        float3 xformOp:rotateXYZ = (-45, 0, 30)
-        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+        float3 xformOp:rotateXYZ = (0, 0, 180)
+        double3 xformOp:translate = (60, -1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+        def Xform "Target" (
+            active = true
+        )
+        {
+            uniform token[] xformOpOrder = []
+
+            def Xform "raw" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_noised2"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.87818
+                    float3 xformOp:scale = (0.81744397, 0.81744397, 0.81744397)
+                    double3 xformOp:translate:center = (-0.15957739448331862, -0.9012250971794128, -0.049604057760890774)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_noised2_splat.usdc@
+                    )
+                    {
+                    }
+
+                    def "Collider" (
+                        active = true
+                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_noised2_splat_collider_37082d35.usdc@
+                    )
+                    {
+                        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                        over "Mesh" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            uniform bool doubleSided = 1
+                            rel material:binding = </World/Looks/EvovaCollider>
+                            bool primvars:doNotCastShadows = 1
+                        }
+
+                        over "Wire" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            rel material:binding = </World/Looks/EvovaColliderWire>
+                            bool primvars:doNotCastShadows = 1
+                            float[] widths = [0.008404246] (
+                                interpolation = "constant"
+                            )
+                        }
+                    }
+                }
+            }
+
+            def Xform "edited" (
+                customData = {
+                    dictionary evova = {
+                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_floor_removed"
+                    }
+                }
+            )
+            {
+                double3 xformOp:translate = (0, 0, -1000)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "Align"
+                {
+                    float xformOp:rotateX = -90
+                    float xformOp:rotateZ = -85.87818
+                    float3 xformOp:scale = (0.81744397, 0.81744397, 0.81744397)
+                    double3 xformOp:translate:center = (-0.15957739448331862, -0.9012250971794128, -0.049604057760890774)
+                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
+
+                    def "Splat" (
+                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
+                    )
+                    {
+                    }
+                }
+            }
+        }
+
+        def Cube "Marker" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </World/Looks/EvovaSlotMarker>
+            bool primvars:doNotCastShadows = 1
+            double size = 1
+            token visibility = "invisible"
+            float3 xformOp:scale = (5, 2, 1.5)
+            double3 xformOp:translate = (0, 0, 0.75)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
     }
 
     def Xform "GroundPlane"
@@ -87,358 +195,285 @@ def Xform "World"
         }
     }
 
-    def Xform "Road"
+    def Xform "Background" (
+        prepend references = @../data/drive/road.usdz@</Root>
+    )
     {
-        def Cube "Asphalt"
+        float3 xformOp:rotateXYZ = (90, 0, 90)
+        double3 xformOp:translate = (0, 0, -57.86)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+        def "Materials" (
+            prepend references = @../data/drive/road.usdz@</Materials>
+        )
         {
-            color3f[] primvars:displayColor = [(0.15, 0.15, 0.15)]
-            double size = 1
-            float3 xformOp:scale = (200, 8, 0.1)
-            double3 xformOp:translate = (0, 0, -0.05)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            over "Material_826"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_826/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_827"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_827/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_828"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_828/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_829"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_829/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_830"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_830/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_831"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_831/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_832"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_832/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
+
+            over "Material_833"
+            {
+                def Shader "DisplayColor"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float3"
+                    token inputs:varname = "displayColor"
+                    float3 outputs:result
+                }
+
+                over "PreviewSurface"
+                {
+                    color3f inputs:diffuseColor.connect = </World/Background/Materials/Material_833/DisplayColor.outputs:result>
+                    float inputs:metallic = 0
+                }
+            }
         }
 
-        def Cube "GrassL"
+        over "Scenes"
         {
-            color3f[] primvars:displayColor = [(0.2, 0.4, 0.15)]
-            double size = 1
-            float3 xformOp:scale = (200, 20, 0.1)
-            double3 xformOp:translate = (0, 14, -0.06)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+            over "Scene"
+            {
+                over "Object_1165"
+                {
+                    rel material:binding = </World/Background/Materials/Material_825>
+                }
 
-        def Cube "EdgeLineL"
-        {
-            color3f[] primvars:displayColor = [(0.9, 0.9, 0.9)]
-            double size = 1
-            float3 xformOp:scale = (200, 0.15, 0.002)
-            double3 xformOp:translate = (0, 3.7, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1166"
+                {
+                    rel material:binding = </World/Background/Materials/Material_826>
+                }
 
-        def Cube "GrassR"
-        {
-            color3f[] primvars:displayColor = [(0.2, 0.4, 0.15)]
-            double size = 1
-            float3 xformOp:scale = (200, 20, 0.1)
-            double3 xformOp:translate = (0, -14, -0.06)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1167"
+                {
+                    rel material:binding = </World/Background/Materials/Material_827>
+                }
 
-        def Cube "EdgeLineR"
-        {
-            color3f[] primvars:displayColor = [(0.9, 0.9, 0.9)]
-            double size = 1
-            float3 xformOp:scale = (200, 0.15, 0.002)
-            double3 xformOp:translate = (0, -3.7, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1168"
+                {
+                    rel material:binding = </World/Background/Materials/Material_828>
+                }
 
-        def Cube "CenterLine_0"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-98.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1169"
+                {
+                    rel material:binding = </World/Background/Materials/Material_829>
+                }
 
-        def Cube "CenterLine_1"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-92.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1170"
+                {
+                    rel material:binding = </World/Background/Materials/Material_830>
+                }
 
-        def Cube "CenterLine_2"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-86.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1171"
+                {
+                    rel material:binding = </World/Background/Materials/Material_831>
+                }
 
-        def Cube "CenterLine_3"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-80.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1172"
+                {
+                    rel material:binding = </World/Background/Materials/Material_832>
+                }
 
-        def Cube "CenterLine_4"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-74.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1173"
+                {
+                    rel material:binding = </World/Background/Materials/Material_833>
+                }
 
-        def Cube "CenterLine_5"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-68.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1174"
+                {
+                    rel material:binding = </World/Background/Materials/Material_834>
 
-        def Cube "CenterLine_6"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-62.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                    over "Geometry"
+                    {
+                        bool primvars:doNotCastShadows = 1
+                    }
+                }
 
-        def Cube "CenterLine_7"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-56.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1175"
+                {
+                    rel material:binding = </World/Background/Materials/Material_835>
+                }
 
-        def Cube "CenterLine_8"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-50.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1176"
+                {
+                    rel material:binding = </World/Background/Materials/Material_836>
+                }
 
-        def Cube "CenterLine_9"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-44.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1177"
+                {
+                    rel material:binding = </World/Background/Materials/Material_837>
+                }
 
-        def Cube "CenterLine_10"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-38.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1178"
+                {
+                    rel material:binding = </World/Background/Materials/Material_838>
+                }
 
-        def Cube "CenterLine_11"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-32.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1179"
+                {
+                    rel material:binding = </World/Background/Materials/Material_839>
+                }
 
-        def Cube "CenterLine_12"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-26.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1180"
+                {
+                    rel material:binding = </World/Background/Materials/Material_840>
+                }
 
-        def Cube "CenterLine_13"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-20.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1181"
+                {
+                    rel material:binding = </World/Background/Materials/Material_841>
+                }
 
-        def Cube "CenterLine_14"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-14.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1182"
+                {
+                    rel material:binding = </World/Background/Materials/Material_842>
+                }
 
-        def Cube "CenterLine_15"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-8.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1183"
+                {
+                    rel material:binding = </World/Background/Materials/Material_843>
+                }
 
-        def Cube "CenterLine_16"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (-2.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1184"
+                {
+                    rel material:binding = </World/Background/Materials/Material_844>
+                }
 
-        def Cube "CenterLine_17"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (3.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1185"
+                {
+                    rel material:binding = </World/Background/Materials/Material_845>
+                }
 
-        def Cube "CenterLine_18"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (9.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+                over "Object_1186"
+                {
+                    rel material:binding = </World/Background/Materials/Material_846>
+                }
 
-        def Cube "CenterLine_19"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (15.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+                over "Object_1187"
+                {
+                    rel material:binding = </World/Background/Materials/Material_847>
+                }
+            }
         }
+    }
 
-        def Cube "CenterLine_20"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (21.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 600
+        float3 xformOp:rotateXYZ = (-45, 0, 30)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
 
-        def Cube "CenterLine_21"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (27.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_22"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (33.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_23"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (39.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_24"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (45.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_25"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (51.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_26"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (57.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_27"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (63.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_28"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (69.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_29"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (75.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_30"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (81.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_31"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (87.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_32"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (93.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
-
-        def Cube "CenterLine_33"
-        {
-            color3f[] primvars:displayColor = [(0.95, 0.8, 0.1)]
-            double size = 1
-            float3 xformOp:scale = (3, 0.15, 0.002)
-            double3 xformOp:translate = (99.5, 0, 0.001)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-        }
+    def DomeLight "Sky"
+    {
+        color3f inputs:color = (0.78, 0.84, 0.92)
+        float inputs:intensity = 1200
     }
 
     def Scope "WizardSharedVehicleData"
@@ -460,7 +495,7 @@ def Xform "World"
 
         def PhysicsCollisionGroup "VehicleChassisCollisionGroup"
         {
-            prepend rel collection:colliders:includes = </World/WizardVehicle1/Vehicle/ChassisCollision>
+            rel collection:colliders:includes = </World/WizardVehicle1/Vehicle/ChassisHull>
             prepend rel physics:filteredGroups = </World/WizardSharedVehicleData/VehicleGroundQueryGroup>
         }
 
@@ -505,7 +540,7 @@ def Xform "World"
             float3 physics:diagonalInertia = (750, 2550, 3000)
             float physics:mass = 1800
             quatf physics:principalAxes = (1, 0, 0, 0)
-            vector3f physics:velocity = (0, 0, 0)
+            vector3f physics:velocity = (13.888889, 0, 0)
             bool physxRigidBody:disableGravity = 1
             float physxRigidBody:sleepThreshold = 0.005
             float physxRigidBody:stabilizationThreshold = 0.001
@@ -526,7 +561,7 @@ def Xform "World"
             float physxVehicleController:brake0 = 0
             float physxVehicleController:brake1 = 0
             float physxVehicleController:steer = 0
-            int physxVehicleController:targetGear = 255
+            int physxVehicleController:targetGear = 4
             float physxVehicleEngine:dampingRateFullThrottle = 0.15
             float physxVehicleEngine:dampingRateZeroThrottleClutchDisengaged = 0.35
             float physxVehicleEngine:dampingRateZeroThrottleClutchEngaged = 2
@@ -545,7 +580,7 @@ def Xform "World"
             int[] physxVehicleSteering:wheels = [0, 1]
             quatf xformOp:orient = (1, 0, 0, 0)
             float3 xformOp:scale = (1, 1, 1)
-            float3 xformOp:translate = (-90, -1.5, 0.85)
+            float3 xformOp:translate = (-40, 1.5, 0.85)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def Xform "LeftWheel1References" (
@@ -904,6 +939,7 @@ def Xform "World"
                 prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
             )
             {
+                bool physics:collisionEnabled = 0
                 float physxCollision:contactOffset = 0.02
                 float physxCollision:restOffset = 0
                 uniform token purpose = "guide"
@@ -976,87 +1012,20 @@ def Xform "World"
                     }
                 }
             }
-        }
-    }
 
-    def Xform "SplatSlot"
-    {
-        float3 xformOp:rotateXYZ = (0, 0, 180)
-        double3 xformOp:translate = (60, -1.5, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-
-        def Xform "Target" (
-            active = true
-        )
-        {
-            uniform token[] xformOpOrder = []
-
-            def Xform "raw" (
-                customData = {
-                    dictionary evova = {
-                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_noised"
-                    }
-                }
+            def Mesh "ChassisHull" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysxCollisionAPI"]
             )
             {
-                double3 xformOp:translate = (0, 0, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = -90
-                    float xformOp:rotateZ = -85.66231
-                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
-                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def "Splat" (
-                        prepend references = @../data/drive/raw/20260518_genesis_g80_yonsei_garbage_image_li_noised_splat.usdc@
-                    )
-                    {
-                    }
-                }
+                int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+                int[] faceVertexIndices = [26, 10, 3, 5, 46, 50, 47, 49, 0, 47, 46, 50, 63, 23, 39, 58, 63, 23, 15, 21, 39, 15, 23, 39, 14, 33, 1, 4, 41, 3, 4, 27, 3, 25, 10, 3, 25, 27, 3, 52, 25, 10, 52, 25, 27, 8, 13, 12, 8, 13, 60, 48, 19, 60, 6, 48, 55, 6, 48, 19, 34, 26, 10, 20, 19, 60, 20, 33, 60, 20, 19, 1, 20, 33, 1, 62, 21, 39, 62, 63, 39, 62, 63, 0, 62, 57, 21, 9, 41, 3, 9, 58, 3, 44, 58, 63, 44, 49, 0, 44, 63, 0, 7, 50, 12, 7, 57, 12, 38, 62, 57, 38, 47, 0, 38, 62, 0, 37, 57, 21, 37, 15, 21, 37, 57, 12, 11, 26, 3, 28, 58, 23, 28, 15, 23, 28, 58, 3, 28, 11, 3, 36, 14, 46, 36, 4, 27, 36, 4, 41, 30, 5, 46, 30, 14, 46, 17, 52, 27, 17, 36, 27, 17, 36, 14, 17, 43, 1, 17, 14, 1, 29, 43, 1, 29, 19, 1, 29, 17, 43, 29, 17, 52, 29, 52, 10, 53, 13, 60, 53, 48, 60, 59, 6, 19, 59, 34, 6, 59, 34, 10, 59, 29, 10, 59, 29, 19, 42, 9, 41, 42, 9, 58, 42, 44, 58, 40, 7, 50, 40, 7, 57, 40, 38, 57, 56, 45, 22, 56, 48, 55, 56, 22, 55, 56, 53, 48, 56, 45, 13, 56, 53, 13, 2, 37, 12, 2, 13, 12, 2, 45, 13, 32, 37, 15, 32, 2, 45, 32, 2, 37, 32, 45, 22, 32, 54, 22, 35, 11, 26, 35, 6, 55, 35, 11, 54, 35, 34, 26, 35, 34, 6, 35, 22, 55, 35, 54, 22, 51, 28, 15, 51, 32, 15, 51, 32, 54, 51, 11, 54, 51, 28, 11, 24, 8, 12, 31, 30, 14, 31, 33, 60, 31, 14, 33, 31, 8, 60, 31, 24, 8, 31, 24, 30, 61, 5, 50, 61, 30, 5, 61, 50, 12, 61, 24, 12, 61, 24, 30, 18, 44, 49, 18, 42, 44, 18, 42, 41, 18, 36, 41, 18, 36, 46, 18, 47, 46, 18, 47, 49, 16, 40, 50, 16, 40, 38, 16, 47, 50, 16, 38, 47]
+                uniform token physics:approximation = "convexHull"
+                float physxCollision:contactOffset = 0.02
+                float physxCollision:restOffset = 0
+                int physxConvexHullCollision:hullVertexLimit = 64
+                point3f[] points = [(2.3691328, -0.000114027454, -0.35894802), (-2.6086116, -0.00011408329, -0.4373941), (-0.0830739, 0.65891814, 0.54475605), (0.6362616, -1.0525465, 0.1759138), (-1.0504477, -0.92186713, -0.5686394), (-1.0498382, 0.8838152, -0.66004676), (-1.2179575, -0.16974291, 0.5475329), (1.6675429, 0.9603132, -0.15816188), (-1.9255747, 0.80882365, 0.1412324), (1.7395942, -0.95841575, -0.21008536), (-2.0230699, -0.8258014, 0.08290718), (-0.22417523, -0.5702318, 0.59362197), (0.6362616, 1.0523183, 0.1759138), (-1.0067985, 0.6659653, 0.49707305), (-2.2780595, 0.7613373, -0.61278784), (0.3435264, -0.00011389927, 0.55808264), (2.1848254, 0.6879721, -0.6666692), (-2.3567703, -0.7248751, -0.6045554), (2.1986856, -0.6349355, -0.6790294), (-2.4535897, -0.21139005, 0.20728308), (-2.483017, 0.440481, 0.09835093), (2.0107586, 0.42491338, 0.014362347), (-0.6157459, 0.16433728, 0.63033843), (2.0107589, -0.42514148, 0.014362407), (-1.3951067, 0.9720082, -0.14886184), (-1.461359, -0.969457, -0.13874224), (-0.886786, -0.659171, 0.5200051), (-1.8527558, -0.9139042, -0.51220757), (0.30234215, -0.63207275, 0.5116846), (-2.4921684, -0.63525116, -0.086803086), (-1.8325498, 0.9283707, -0.42573768), (-2.3052218, 0.8012723, -0.14519165), (-0.0815419, 0.16750017, 0.62286687), (-2.568005, 0.4876, -0.3878635), (-1.3382549, -0.6243608, 0.45895568), (-0.61574334, -0.31512064, 0.6229387), (-1.4567833, -0.7760728, -0.6868689), (0.31848145, 0.46556565, 0.53662974), (2.326375, 0.46324062, -0.32161167), (2.100478, -0.00011403876, -0.0030790984), (2.059882, 0.82743675, -0.27835485), (1.8679403, -0.89816767, -0.6659473), (2.1133366, -0.78991807, -0.29185265), (-2.5815153, -0.41623008, -0.442826), (2.337753, -0.41172507, -0.32401675), (-0.48313656, 0.5651639, 0.59732586), (-1.4567833, 0.8334022, -0.6868689), (2.306053, 0.26759055, -0.6740099), (-1.2117418, 0.3250485, 0.5401552), (2.3106477, -0.22592302, -0.6740082), (1.8679403, 0.8979396, -0.6659473), (0.06376181, -0.32471412, 0.60034937), (-2.209167, -0.84658563, -0.24298482), (-1.3382549, 0.624133, 0.45895568), (-0.2241881, -0.16616929, 0.6311715), (-0.8881875, -0.00011389927, 0.6135788), (-0.88797194, 0.31724927, 0.6031383), (1.8915006, 0.7708733, -0.022960752), (1.9399914, -0.7624599, -0.036331628), (-2.4121218, -0.51102537, 0.1862062), (-2.3478703, 0.7093941, 0.13919152), (-1.1392609, 0.9612109, -0.30788812), (2.283419, 0.18420215, -0.13866892), (2.2834187, -0.1844302, -0.13866892)]
+                uniform token purpose = "guide"
             }
-
-            def Xform "edited" (
-                customData = {
-                    dictionary evova = {
-                        string splatName = "20260518_genesis_g80_yonsei_garbage_image_li_floor_removed"
-                    }
-                }
-            )
-            {
-                double3 xformOp:translate = (0, 0, -1000)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-
-                def Xform "Align"
-                {
-                    float xformOp:rotateX = -90
-                    float xformOp:rotateZ = -85.66231
-                    float3 xformOp:scale = (0.823635, 0.823635, 0.823635)
-                    double3 xformOp:translate:center = (-0.15478451975162655, -0.8989455378055575, -0.02236221122022655)
-                    uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ", "xformOp:rotateX", "xformOp:translate:center"]
-
-                    def "Splat" (
-                        prepend references = @../data/drive/edited/20260518_genesis_g80_yonsei_garbage_image_li_floor_removed_splat.usdc@
-                    )
-                    {
-                    }
-                }
-            }
-        }
-
-        def Cube "Marker" (
-            prepend apiSchemas = ["MaterialBindingAPI"]
-        )
-        {
-            rel material:binding = </World/Looks/EvovaSlotMarker>
-            bool primvars:doNotCastShadows = 1
-            double size = 1
-            token visibility = "invisible"
-            float3 xformOp:scale = (5, 2, 1.5)
-            double3 xformOp:translate = (0, 0, 0.75)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
         }
     }
 
@@ -1147,29 +1116,6 @@ def Xform "World"
             }
         }
 
-        def Material "EvovaColliderGlowHalo0"
-        {
-            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
-            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
-            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo0/Shader.outputs:out>
-
-            def Shader "Shader"
-            {
-                uniform token info:implementationSource = "sourceAsset"
-                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
-                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                float inputs:albedo_brightness = 0
-                color3f inputs:diffuse_color_constant = (0, 0, 0)
-                color3f inputs:emissive_color = (0.3, 0.95, 1)
-                float inputs:emissive_intensity = 1200
-                bool inputs:enable_emission = 1
-                bool inputs:enable_opacity = 1
-                float inputs:opacity_constant = 0.15
-                float inputs:specular_level = 0
-                token outputs:out
-            }
-        }
-
         def Material "EvovaColliderGlow1"
         {
             token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow1/Shader.outputs:out>
@@ -1188,29 +1134,6 @@ def Xform "World"
                 bool inputs:enable_emission = 1
                 bool inputs:enable_opacity = 0
                 float inputs:opacity_constant = 1
-                float inputs:specular_level = 0
-                token outputs:out
-            }
-        }
-
-        def Material "EvovaColliderGlowHalo1"
-        {
-            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
-            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
-            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo1/Shader.outputs:out>
-
-            def Shader "Shader"
-            {
-                uniform token info:implementationSource = "sourceAsset"
-                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
-                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                float inputs:albedo_brightness = 0
-                color3f inputs:diffuse_color_constant = (0, 0, 0)
-                color3f inputs:emissive_color = (0.3, 0.95, 1)
-                float inputs:emissive_intensity = 780
-                bool inputs:enable_emission = 1
-                bool inputs:enable_opacity = 1
-                float inputs:opacity_constant = 0.0975
                 float inputs:specular_level = 0
                 token outputs:out
             }
@@ -1239,29 +1162,6 @@ def Xform "World"
             }
         }
 
-        def Material "EvovaColliderGlowHalo2"
-        {
-            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
-            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
-            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo2/Shader.outputs:out>
-
-            def Shader "Shader"
-            {
-                uniform token info:implementationSource = "sourceAsset"
-                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
-                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                float inputs:albedo_brightness = 0
-                color3f inputs:diffuse_color_constant = (0, 0, 0)
-                color3f inputs:emissive_color = (0.3, 0.95, 1)
-                float inputs:emissive_intensity = 420
-                bool inputs:enable_emission = 1
-                bool inputs:enable_opacity = 1
-                float inputs:opacity_constant = 0.0525
-                float inputs:specular_level = 0
-                token outputs:out
-            }
-        }
-
         def Material "EvovaColliderGlow3"
         {
             token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlow3/Shader.outputs:out>
@@ -1280,29 +1180,6 @@ def Xform "World"
                 bool inputs:enable_emission = 1
                 bool inputs:enable_opacity = 0
                 float inputs:opacity_constant = 1
-                float inputs:specular_level = 0
-                token outputs:out
-            }
-        }
-
-        def Material "EvovaColliderGlowHalo3"
-        {
-            token outputs:mdl:displacement.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
-            token outputs:mdl:surface.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
-            token outputs:mdl:volume.connect = </World/Looks/EvovaColliderGlowHalo3/Shader.outputs:out>
-
-            def Shader "Shader"
-            {
-                uniform token info:implementationSource = "sourceAsset"
-                uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
-                uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
-                float inputs:albedo_brightness = 0
-                color3f inputs:diffuse_color_constant = (0, 0, 0)
-                color3f inputs:emissive_color = (0.3, 0.95, 1)
-                float inputs:emissive_intensity = 144
-                bool inputs:enable_emission = 1
-                bool inputs:enable_opacity = 1
-                float inputs:opacity_constant = 0.018
                 float inputs:specular_level = 0
                 token outputs:out
             }
@@ -1407,10 +1284,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (-1.4210854715202004e-14, 8.881784197001252e-16, -2.7586228448267462)
-    float3 xformOp:rotateXYZ = (82.21297, -3.4986103e-14, -147.40862)
+    custom uniform vector3d omni:kit:centerOfInterest = (7.105427357601002e-15, 1.7763568394002505e-15, -13.143059004660987)
+    float3 xformOp:rotateXYZ = (75.9083, -6.3611094e-15, -48.17983)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (58.8, 1.1000000000000014, 1.2999999999999994)
+    double3 xformOp:translate = (47.99999999999999, -7.999999999999998, 4)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
@@ -1487,17 +1364,5 @@ over "OmniverseKit_Top" (
     float3 xformOp:scale = (1, 1, 1)
     double3 xformOp:translate = (0, 0, 5)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-}
-
-def "Environment"
-{
-    def DistantLight "defaultLight"
-    {
-        float inputs:angle = 1
-        float inputs:exposure = 1.5
-        float inputs:intensity = 3000
-        quatd xformOp:orient = (0.6532814824381883, 0.27059805007309856, 0.27059805007309856, 0.6532814824381883)
-        uniform token[] xformOpOrder = ["xformOp:orient"]
-    }
 }
 
