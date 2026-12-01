@@ -3,8 +3,9 @@
 더미는 물체 묶음(splat_target 참고)이고, 물체마다 3DGS와 충돌체가 따로 있음.
 물체 정보(분류, 깨지는지)는 묶음 폴더의 pile.json에 있음 (sample_splat 참고).
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 바닥, 조명, Franka, 분류함, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-data/robot/factory.usdz가 있으면 공장 창고를 배경으로 두고(evova_sim/background.py), 로봇 자리는 컨베이어 분류 구역임.
-배경은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함. 배경이 없으면 어두운 회색 바닥을 보임.
+data/robot/factory.usdz가 있으면 공장 창고를 배경으로 두고(evova_sim/background.py), 로봇은 컨베이어 옆 작업대 위에 둠.
+배경과 작업대는 보이기만 하고, 충돌은 숨긴 Ground Plane(작업대 윗면 높이)이 담당함.
+배경이 없으면 작업대 없이 어두운 회색 바닥을 보임.
 
 Sort는 지금 보이는 variant의 충돌체 표면으로 물체마다 집을 곳을 정함 (grasp.plan).
 로봇은 충돌체를 물체로 알고 움직이므로, raw 충돌체가 틀리면 집을 곳도 틀림.
@@ -31,7 +32,7 @@ import numpy as np
 import omni.physx
 import omni.timeline
 import omni.ui as ui
-from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
 from . import (
     background,
@@ -67,17 +68,34 @@ SITE = splat_target.Site(
 )
 PHYSICS_STEPS_PER_SECOND = 120
 # 배경 (다른 툴에서 만든 공장 창고). 파일은 Y 위이고 바닥 높이가 1.5임.
-# 로봇 자리는 창고의 핵심인 분류 구역 가운데, 주 컨베이어에서 갈라지는 첫째와 둘째 롤러 컨베이어 사이 바닥
-# (파일 x = 9.5, z = 5.7)이고, 컨베이어와 1.5m 넘게 떨어져 있음.
-# 카메라가 +X, -Y 쪽에서 보므로, 주 컨베이어(파일 -X 쪽)가 로봇 뒤에 오도록 -45도 돌림.
+# 로봇과 분류함, 더미는 작업대 위에 둠. 작업대 윗면이 장면 높이 0(충돌 평면)이라
+# 로봇 장면의 값은 그대로 두고 공장만 작업대 높이만큼 내림.
+# 작업대 자리(FACTORY_SPOT_XZ, 파일 x, z)는 주 컨베이어 옆, 둘째 롤러 컨베이어가 건너편에서 갈라져 나가는 곳임.
+# 카메라가 +X, -Y 쪽에서 보므로, 주 컨베이어와 갈라지는 컨베이어들이 로봇 뒤에 보이도록 135도 돌림.
 # 해가 지붕을 지나 들어와 철골 그림자가 줄무늬로 지므로, 4m보다 높이 뜬 메시는 그림자를 만들지 않게 함.
+FACTORY_FILE = os.path.join("data", "robot", "factory.usdz")
+FACTORY_FLOOR_Y = 1.5
+FACTORY_SPOT_XZ = (5.4, 6.8)
+FACTORY_YAW_DEG = 135.0
+TABLE_HEIGHT_M = 0.75
 BACKGROUND = background.from_y_up(
-    os.path.join("data", "robot", "factory.usdz"),
-    floor_y=1.5,
-    spot_xz=(9.5, 5.7),
-    yaw_deg=-45.0,
+    FACTORY_FILE,
+    floor_y=FACTORY_FLOOR_Y + TABLE_HEIGHT_M,
+    spot_xz=FACTORY_SPOT_XZ,
+    yaw_deg=FACTORY_YAW_DEG,
     shadowless_above_m=4.0,
 )
+# 작업대 (장면 m). 윗면이 로봇 받침, 분류함, 더미를 모두 담음.
+TABLE_PATH = "/World/Table"
+TABLE_X_M = (-0.4, 0.9)
+TABLE_Y_M = (-0.95, 0.95)
+TABLE_TOP_THICKNESS_M = 0.05
+TABLE_LEG_M = 0.06
+TABLE_LEG_INSET_M = 0.05
+TABLE_SHELF_Z_M = -0.6  # 다리 사이 아래 선반 높이
+TABLE_TOP_COLOR = (0.33, 0.35, 0.37)  # 철판 윗면
+TABLE_FRAME_COLOR = (0.08, 0.2, 0.42)  # 파란 철제 프레임
+TABLE_ROUGHNESS = 0.5
 # 흰 로봇이 잘 보이도록 바닥은 어두운 무광 회색으로 두고, 흰색이 날아가지 않게 조명을 주행 장면보다 낮춤
 GROUND_COLOR = (0.05, 0.055, 0.065)
 LIGHT_EXPOSURE = -2.0
@@ -241,6 +259,42 @@ def reset_objects(stage):
             UsdPhysics.FilteredPairsAPI(prim).GetFilteredPairsRel().ClearTargets(True)
 
 
+def _box(stage, path, x, y, z, material):
+    """(최소, 최대) 범위 x, y, z를 채우는 상자."""
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.0)
+    xf = UsdGeom.XformCommonAPI(cube)
+    xf.SetTranslate(Gf.Vec3d(*((a + b) / 2 for a, b in (x, y, z))))
+    xf.SetScale(Gf.Vec3f(*(b - a for a, b in (x, y, z))))
+    UsdShade.MaterialBindingAPI.Apply(cube.GetPrim()).Bind(material)
+
+
+def _matte(stage, name, color):
+    material = UsdShade.Material.Define(stage, f"{TABLE_PATH}/Looks/{name}")
+    shader = UsdShade.Shader.Define(stage, f"{TABLE_PATH}/Looks/{name}/Shader")
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*color))
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(TABLE_ROUGHNESS)
+    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    return material
+
+
+def build_table(stage):
+    """작업대: 윗면(높이 0까지), 네 다리, 아래 선반. 보이기만 하고 충돌은 높이 0의 충돌 평면이 맡음."""
+    UsdGeom.Xform.Define(stage, TABLE_PATH)
+    top = _matte(stage, "Top", TABLE_TOP_COLOR)
+    frame = _matte(stage, "Frame", TABLE_FRAME_COLOR)
+    (x0, x1), (y0, y1) = TABLE_X_M, TABLE_Y_M
+    _box(stage, f"{TABLE_PATH}/Top", (x0, x1), (y0, y1), (-TABLE_TOP_THICKNESS_M, 0.0), top)
+    leg_z = (-TABLE_HEIGHT_M, -TABLE_TOP_THICKNESS_M)
+    i = TABLE_LEG_INSET_M
+    for n, (lx, ly) in enumerate(((x0 + i, y0 + i), (x0 + i, y1 - i), (x1 - i, y0 + i), (x1 - i, y1 - i))):
+        h = TABLE_LEG_M / 2
+        _box(stage, f"{TABLE_PATH}/Leg{n}", (lx - h, lx + h), (ly - h, ly + h), leg_z, frame)
+    shelf_z = (TABLE_SHELF_Z_M - TABLE_TOP_THICKNESS_M / 2, TABLE_SHELF_Z_M + TABLE_TOP_THICKNESS_M / 2)
+    _box(stage, f"{TABLE_PATH}/Shelf", (x0 + i, x1 - i), (y0 + i, y1 - i), shelf_z, frame)
+
+
 def build_bins(stage):
     for category, (label, (x, y)) in BINS.items():
         prim = UsdGeom.Xform.Define(stage, f"{BINS_PATH}/{label}").GetPrim()
@@ -269,6 +323,8 @@ def build(stage, project_root, keep=()):
     # 배경이 있으면 배경 바닥이 보이고, 회색 바닥은 겹쳐 깜빡이지 않게 숨김
     has_background = background.build(stage, project_root, BACKGROUND)
     scene_base.add_ground(stage, visible=not has_background, matte_color=GROUND_COLOR)
+    if has_background:
+        build_table(stage)
     robot = UsdGeom.Xform.Define(stage, ROBOT_PATH).GetPrim()
     robot.GetReferences().AddReference(scene_base.asset_url(FRANKA_ASSET))
     robot_arm.Arm(stage, ROBOT_PATH).set_pose(robot_arm.HOME)
