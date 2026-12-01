@@ -3,7 +3,7 @@
 3DGS 차의 충돌체가 잡티 때문에 왼쪽 차선까지 들어오면 우리 차가 부딪힘. 부딪히지 않으면 지나간 뒤 멈춤.
 
 build()는 Reset이 부르며, 장면을 모두 지운 뒤 도로, 바닥, 조명, 우리 차, 빈 3DGS 자리까지 만듦 (3DGS Load 직전 상태).
-배경은 data/drive/road.usdz가 있으면 그것을 씀(evova_sim/road_asset.py).
+배경은 data/drive/road.usdz가 있으면 그것을 씀(evova_sim/background.py).
 없으면 코드로 만든 도로(evova_sim/road.py)를 씀.
 배경은 보이기만 하고, 충돌은 숨긴 Ground Plane이 담당함.
 우리 차는 Vehicle Wizard로 만든 것을 scenes/drive_vehicle.usda에 두고 복사함.
@@ -17,7 +17,7 @@ import omni.timeline
 import omni.ui as ui
 from pxr import Gf, PhysxSchema, Usd, UsdGeom
 
-from . import camera_scenarios, demo_clock, road, road_asset, scene_base, splat_target, vehicle_drive
+from . import background, camera_scenarios, demo_clock, road, scene_base, splat_target, vehicle_drive
 
 NAME = "drive"
 TITLE = "Drive Scene Demo"
@@ -31,6 +31,15 @@ SITE = splat_target.Site(
     yaw_deg=180.0,
     marker_size=(5.0, 2.0, 1.5),
     object_length_m=5.0,
+)
+
+# 배경 (다른 툴에서 만든 도로). 파일은 Y 위, Z가 도로 방향이고 도로 윗면 높이가 57.86임.
+# 파일의 Z를 X(주행 방향), X를 Y, Y를 Z로 돌리고 도로 윗면을 높이 0에 맞춤.
+# 그러면 파일의 x < 0 쪽(보도)이 3DGS 차가 선 오른쪽 차선 옆에 옴.
+BACKGROUND = background.Setting(
+    file=os.path.join("data", "drive", "road.usdz"),
+    rotate_xyz_deg=(90.0, 0.0, 90.0),
+    translate=(0.0, 0.0, -57.86),
 )
 
 # 물리 (PhysX Vehicle은 스텝이 잘아야 바퀴가 안정적임)
@@ -113,7 +122,7 @@ def build(stage, project_root, keep=()):
     scene_base.clear_stage(stage, keep)
     build_physics_scene(stage)
     scene_base.add_ground(stage, visible=False)
-    if road_asset.build(stage, project_root):
+    if background.build(stage, project_root, BACKGROUND):
         road.build_lights(stage)
     else:
         road.build(stage)

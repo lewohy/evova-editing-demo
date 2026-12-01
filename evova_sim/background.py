@@ -1,20 +1,20 @@
-"""주행 장면의 배경을 다른 툴에서 만든 파일(data/drive/road.usdz)로 붙임.
+"""다른 툴에서 Three.js USDZExporter로 내보낸 배경(.usdz)을 장면에 붙임 (주행 장면의 도로, 로봇 장면의 공장).
 
-파일은 Three.js USDZExporter로 내보낸 것으로 Y축이 위이고, 도로가 Z축을 따라 놓이며 도로 윗면 높이가 ROAD_TOP_Y임.
-장면에서는 파일의 Z를 X(주행 방향), X를 Y, Y를 Z로 돌리고 도로 윗면을 높이 0에 맞춤.
-그러면 파일의 x < 0 쪽(보도)이 3DGS 차가 선 오른쪽 차선 옆에 옴.
+내보낸 파일은 Y축이 위임. 장면마다 Setting으로 Z축이 위가 되게 돌리고 옮김.
 파일은 그대로 두고 장면에서 덮어쓰는 값으로 아래를 고침.
 - 재질이 Root 밖의 /Materials에 있어서 Root만 참조하면 재질 연결이 끊김. /Materials를 따로 참조하고 연결을 다시 걺.
 - 단색 재질은 색이 메시의 displayColor에만 있고 흰 금속으로 내보내짐. displayColor를 읽어 색으로 쓰고 금속을 끔.
-- 하늘은 장면 전체를 덮는 반구 메시라 해와 하늘 조명을 가림. 빛나는 재질의 메시는 그림자를 만들지 않게 함.
-모두 보이기만 하고 충돌은 없음. 주행은 숨긴 Ground Plane(높이 0) 위에서 함.
+- 하늘 반구처럼 빛나는 재질의 메시가 장면을 덮으면 해와 하늘 조명을 가림. 빛나는 재질의 메시는 그림자를 만들지 않게 함.
+- 실내 배경은 해가 지붕 위 철골 그림자를 바닥에 줄무늬로 드리움. Setting.shadowless_above_m보다 높이 떠 있는 메시
+  (지붕, 철골, 천장 조명)는 그림자를 만들지 않게 해서 실내 조명처럼 고르게 비춤.
+모두 보이기만 하고 충돌은 없음. 장면은 숨기거나 보이는 Ground Plane(높이 0) 위에서 움직임.
 """
 
 import os
+from dataclasses import dataclass
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
-FILE = os.path.join("data", "drive", "road.usdz")
 PATH = "/World/Background"
 FILE_ROOT = "/Root"
 FILE_MATERIALS = "/Materials"
@@ -22,13 +22,16 @@ MATERIALS_NAME = "Materials"
 BINDING = "material:binding"
 SURFACE_SHADER = "PreviewSurface"
 COLOR_READER = "DisplayColor"
-# 파일 좌표(Y 위, Z 주행 방향)를 장면 좌표(Z 위, X 주행 방향)로 돌리는 각도와 파일의 도로 윗면 높이
-ROTATE_XYZ_DEG = (90.0, 0.0, 90.0)
-ROAD_TOP_Y = 57.86
 
 
-def exists(project_root):
-    return os.path.isfile(os.path.join(project_root, FILE))
+@dataclass(frozen=True)
+class Setting:
+    """배경 파일과 장면에 놓는 변환. 파일 좌표를 rotate_xyz_deg로 돌린 뒤 translate만큼 옮김."""
+
+    file: str  # 프로젝트 기준 경로
+    rotate_xyz_deg: tuple
+    translate: tuple
+    shadowless_above_m: float | None = None  # 메시 아랫면이 이 높이(장면 m)보다 높으면 그림자를 만들지 않음
 
 
 def _fix_materials(stage, prim, layer):
@@ -60,9 +63,16 @@ def _fix_materials(stage, prim, layer):
                 shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
 
 
-def build(stage, project_root):
+def _disable_high_shadows(stage, prim, height):
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
+    for p in Usd.PrimRange(prim):
+        if p.IsA(UsdGeom.Mesh) and cache.ComputeWorldBound(p).ComputeAlignedRange().GetMin()[2] > height:
+            UsdGeom.PrimvarsAPI(p).CreatePrimvar("doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+
+
+def build(stage, project_root, setting):
     """배경 파일을 PATH에 참조하고 장면 좌표에 맞춤. 파일이 없으면 False."""
-    path = os.path.join(project_root, FILE)
+    path = os.path.join(project_root, setting.file)
     layer = Sdf.Layer.FindOrOpen(path) if os.path.isfile(path) else None
     if layer is None:
         return False
@@ -72,8 +82,10 @@ def build(stage, project_root):
     prim = UsdGeom.Xform.Define(stage, PATH).GetPrim()
     prim.GetReferences().AddReference(asset, FILE_ROOT)
     xform = UsdGeom.Xformable(prim)
-    xform.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, -ROAD_TOP_Y))
-    xform.AddRotateXYZOp().Set(Gf.Vec3f(*ROTATE_XYZ_DEG))
+    xform.AddTranslateOp().Set(Gf.Vec3d(*setting.translate))
+    xform.AddRotateXYZOp().Set(Gf.Vec3f(*setting.rotate_xyz_deg))
     stage.DefinePrim(f"{PATH}/{MATERIALS_NAME}").GetReferences().AddReference(asset, FILE_MATERIALS)
     _fix_materials(stage, prim, layer)
+    if setting.shadowless_above_m is not None:
+        _disable_high_shadows(stage, prim, setting.shadowless_above_m)
     return True
