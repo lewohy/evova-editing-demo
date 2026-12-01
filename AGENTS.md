@@ -23,8 +23,8 @@ the same motion meets the object's surface. Before and After differ only in the 
 - Robot scene: in a warehouse, a Franka arm sorts a pile of 3DGS objects into bins (glass, can, plastic, textile), glass first.
   The warehouse is `data/robot/factory.usdz`, another Three.js USDZ export referenced the same way as the drive scene's
   road (`robot_scene.BACKGROUND`). The robot, the bins and the pile stand on a workbench (`robot_scene.build_table`) beside
-  the main conveyor, across from where the second roller conveyor branches off, turned so the conveyors show behind
-  the robot from the scene's cameras. The bench top is at height 0, where the collision plane is, so the robot scene's
+  the end of the roller conveyor that leaves the main conveyor's end at 90 degrees (the conveyor end touches the
+  bench's side), turned so the scene's cameras look into the building. The bench top is at height 0, where the collision plane is, so the robot scene's
   values stay the same and only the factory is lowered by the bench height (`TABLE_HEIGHT_M`).
   Sunlight passes through the factory roof and draws the trusses as stripes on the floor, so meshes higher than 4 m
   (roof, trusses, ceiling lamps) cast no shadows. With the background the scene's gray floor is hidden

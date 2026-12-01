@@ -70,13 +70,15 @@ PHYSICS_STEPS_PER_SECOND = 120
 # 배경 (다른 툴에서 만든 공장 창고). 파일은 Y 위이고 바닥 높이가 1.5임.
 # 로봇과 분류함, 더미는 작업대 위에 둠. 작업대 윗면이 장면 높이 0(충돌 평면)이라
 # 로봇 장면의 값은 그대로 두고 공장만 작업대 높이만큼 내림.
-# 작업대 자리(FACTORY_SPOT_XZ, 파일 x, z)는 주 컨베이어 옆, 둘째 롤러 컨베이어가 건너편에서 갈라져 나가는 곳임.
-# 카메라가 +X, -Y 쪽에서 보므로, 주 컨베이어와 갈라지는 컨베이어들이 로봇 뒤에 보이도록 135도 돌림.
+# 작업대 자리(FACTORY_SPOT_XZ, 파일 x, z)는 주 컨베이어 끝에 90도로 이어진 롤러 컨베이어의 끝(파일 x = -4.35)이고,
+# 컨베이어 끝이 작업대 옆면에 닿음.
+# 카메라가 +X, -Y 쪽에서 보므로, 90도 돌려 카메라가 건물 안쪽(주 컨베이어와 지게차 쪽)을 보게 함.
+# 반대로 두면 카메라가 건물 끝 너머 빈 곳을 봄.
 # 해가 지붕을 지나 들어와 철골 그림자가 줄무늬로 지므로, 4m보다 높이 뜬 메시는 그림자를 만들지 않게 함.
 FACTORY_FILE = os.path.join("data", "robot", "factory.usdz")
 FACTORY_FLOOR_Y = 1.5
-FACTORY_SPOT_XZ = (5.4, 6.8)
-FACTORY_YAW_DEG = 135.0
+FACTORY_SPOT_XZ = (-5.4, 18.6)
+FACTORY_YAW_DEG = 90.0
 TABLE_HEIGHT_M = 0.75
 BACKGROUND = background.from_y_up(
     FACTORY_FILE,
